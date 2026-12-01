@@ -12726,7 +12726,14 @@ function SportsSharePage({ athletes, isMobile, staff, user }) {
   }) : []), [athletes, levels, depth, agent, side, group]);
   const pickedSet = new Set(picked);
   const toAdd = matches.filter(a => !pickedSet.has(a.name));
-  const addNames = (names) => { setPicked(p => [...p, ...names.filter(n => !p.includes(n))]); setLink(null); };
+  // The list stays alphabetical until someone drags a row or picks a sort;
+  // after that, new players go on the end.
+  const [ordered, setOrdered] = useState(false);
+  const byLast = (n) => { const w = String(n).toLowerCase().split(/\s+/); return `${w[w.length - 1]} ${w.slice(0, -1).join(' ')}`; };
+  const addNames = (names) => {
+    setPicked(p => { const n = [...p, ...names.filter(x => !p.includes(x))]; return ordered ? n : n.sort((x, y) => byLast(x).localeCompare(byLast(y))); });
+    setLink(null);
+  };
   const ql = q.trim().toLowerCase();
   const results = ql.length >= 2 ? pool.filter(a => !pickedSet.has(a.name) && (a.name.toLowerCase().includes(ql) || String(a.nflTeam || a.college || '').toLowerCase().includes(ql))).slice(0, 8) : [];
   const byName = new Map(pool.map(a => [a.name, a]));
@@ -12754,7 +12761,7 @@ function SportsSharePage({ athletes, isMobile, staff, user }) {
   };
   const gripUp = () => {
     const { from, pos } = dragRef.current;
-    if (from >= 0 && pos >= 0 && pos !== from) { setPicked(p => { const n = [...p]; const [it] = n.splice(from, 1); n.splice(pos, 0, it); return n; }); setLink(null); }
+    if (from >= 0 && pos >= 0 && pos !== from) { setPicked(p => { const n = [...p]; const [it] = n.splice(from, 1); n.splice(pos, 0, it); return n; }); setOrdered(true); setLink(null); }
     dragRef.current = { from: -1, pos: -1 }; setDragFrom(-1); setDropAt(-1);
   };
   // Where the drop line sits in the full list (pos counts other rows only).
@@ -12774,7 +12781,7 @@ function SportsSharePage({ athletes, isMobile, staff, user }) {
       }
     };
     setPicked(p => [...p].sort((x, y) => { const a = key(byName.get(x) || {}), b = key(byName.get(y) || {}); return a < b ? -1 : a > b ? 1 : 0; }));
-    setLink(null);
+    setOrdered(true); setLink(null);
   };
 
   // Title from who's on it: "Milk & Honey Sports College Roster",
@@ -12868,7 +12875,7 @@ function SportsSharePage({ athletes, isMobile, staff, user }) {
 
       <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 1.25fr) minmax(0, 1fr)", gap: 20, alignItems: "start" }}>
         <div style={card}>
-          {cardTitle('Players', pickedList.length > 0 && <button onClick={() => { setPicked([]); setLink(null); }} style={{ background: "none", border: "none", color: G.textTertiary, fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: ff }}>Clear all</button>)}
+          {cardTitle('Players', pickedList.length > 0 && <button onClick={() => { setPicked([]); setOrdered(false); setLink(null); }} style={{ background: "none", border: "none", color: G.textTertiary, fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: ff }}>Clear all</button>)}
           <div style={{ position: "relative", marginBottom: 16 }}>
             <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search players to add" style={{ ...sel, width: "100%", boxSizing: "border-box" }} />
             {results.length > 0 && (
