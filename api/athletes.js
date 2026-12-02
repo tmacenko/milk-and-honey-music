@@ -385,6 +385,8 @@ function mergeAthlete(row, ext, level) {
     // beats the Spotrac sync; the auto fields carry full NFL terms. Internal
     // only — none of these are in PUBLIC_FIELDS.
     contractYearly: ext['contractValue'] || '',
+    // Season the manual amount is for (college NIL money is per season).
+    contractSeason: ext['contractSeason'] || '',
     contractTotal: ext['contractTotal'] || '',
     contractAav: ext['contractAav'] || '',
     contractYears: ext['contractYears'] || '',
@@ -529,7 +531,7 @@ async function refreshEspnAutoSync(token, name, espnId, level) {
 // Contracts are off-limits to Music-division staff (Staff tab: Division
 // column). These fields are dropped from what they're sent, and their saves
 // never touch them — so an edit from a music session can't blank a deal.
-const CONTRACT_FIELDS = ['contractYearly', 'contractTotal', 'contractAav', 'contractYears', 'contractGuaranteed', 'contractUrl', 'cashByYear'];
+const CONTRACT_FIELDS = ['contractYearly', 'contractSeason', 'contractTotal', 'contractAav', 'contractYears', 'contractGuaranteed', 'contractUrl', 'cashByYear'];
 function divisionFrom(staffRows, user) {
   if (!user || !user.name) return '';
   const head = (staffRows[0] || []).map(h => String(h || '').trim().toLowerCase());
@@ -613,6 +615,7 @@ async function saveAthlete(token, body) {
     profileUrl247: a.profileUrl247,
     espnId: a.espnId,
     contractValue: a.contractYearly,
+    contractSeason: a.contractSeason,
     filmUrl: a.filmUrl,
     // Kept in sync with the level tab's Address column (parse prefers that).
     address: a.address,

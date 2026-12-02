@@ -919,6 +919,8 @@ function AthleteForm({ initial, onSave, onCancel, staffNames, canContracts = tru
     setSaving(true);
     try {
       const payload = { ...form };
+      // A manual yearly amount always belongs to a season; blank = the current one.
+      if (String(payload.contractYearly || '').trim() && !payload.contractSeason) payload.contractSeason = String(nflSeasonGuess());
       // Editing the team box IS the override — no separate input needed.
       if (teamEdited) payload.teamOverride = String(form[teamKey] || '').trim();
       const levelChanged = form.level !== initial.level;
@@ -1146,9 +1148,15 @@ function AthleteForm({ initial, onSave, onCancel, staffNames, canContracts = tru
                 <div style={{ fontSize: 11, color: G.textTertiary, marginTop: -10, marginBottom: 12 }}>NFL terms sync nightly from Spotrac. A manual value overrides them.</div>
               </div>
             ) : (
-              <div style={{ gridColumn: "1/-1" }}>
+              <>
                 <Field label="Contract ($ / year)"><Input value={form.contractYearly} onChange={e => set('contractYearly', e.target.value)} placeholder="450000" /></Field>
-              </div>
+                <Field label="Season">
+                  <select value={form.contractSeason || ''} onChange={e => set('contractSeason', e.target.value)} style={{ ...inputBase, cursor: "pointer" }}>
+                    <option value="">{nflSeasonGuess()} (current)</option>
+                    {[-1, 0, 1, 2].map(d => nflSeasonGuess() + d).map(y => <option key={y} value={String(y)}>{y}</option>)}
+                  </select>
+                </Field>
+              </>
             )}
           </>)}
 
@@ -2685,7 +2693,9 @@ function DocsModule({ person, kind }) {
         let contracts = [], marketing = [];
         if (kind === 'sports') {
           const [ct, bd] = await Promise.all([fetchAdminTab('contracts'), fetchAdminTab('branddeals')]);
-          contracts = ids(ct); marketing = ids(bd);
+          const fi = ct.headers.indexOf('fileId'), yi = ct.headers.indexOf('year');
+          contracts = ct.rows.filter(r => r.cells[fi]).map(r => ({ id: String(r.cells[fi]), year: String(r.cells[yi] || '') }));
+          marketing = ids(bd);
         }
         const r = await (await fetch('/api/box', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'organize', person, kind, contracts, marketing }) })).json();
         if (r.success) load();
@@ -2745,7 +2755,7 @@ function DocsModule({ person, kind }) {
             <div onClick={() => setPreview(f)} style={{ flex: 1, minWidth: 0, cursor: "pointer" }}>
               <div style={{ fontSize: 13, fontWeight: 600, color: G.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.name}</div>
               <div style={{ fontSize: 11, color: G.textTertiary, marginTop: 1 }}>
-                {fmtSize(f.size)}{f.modifiedAt ? ` · ${new Date(f.modifiedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}
+                {f.year ? `${f.year} · ` : ''}{fmtSize(f.size)}{f.modifiedAt ? ` · ${new Date(f.modifiedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}
               </div>
             </div>
             <button onClick={() => download(f.id)} title="Download"
@@ -13415,7 +13425,7 @@ function ContractModal({ athletes, athlete, user, isMobile, onClose, onSaved }) 
       const pick = cur.pick, files = cur.files || [];
       let fileId = '', fileName = '';
       if (files.length) {
-        const d = await (await fetch(`/api/box?person=${encodeURIComponent(pick.name)}&kind=sports&sub=contracts`)).json();
+        const d = await (await fetch(`/api/box?person=${encodeURIComponent(pick.name)}&kind=sports&sub=contracts&year=${parseInt(f.year, 10) || ''}`)).json();
         if (d.error) throw new Error(d.error);
         for (const file of files) {
           const form = new FormData();
@@ -13678,12 +13688,14 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
   const nflCal = useNflCalendar();
   const payRows = useMemo(() => parsePayWeeks(ptab.data), [ptab.data]);
   const agreements = useMemo(() => parseAgreements(tab.data), [tab.data]);
-  const years = useMemo(() => { const s = new Set(agreements.map(x => x.year).filter(Boolean)); s.add(new Date().getFullYear()); s.add(nflSeasonGuess()); return [...s].sort(); }, [agreements]);
+  const manualSeason = (a) => parseInt(a.contractSeason, 10) || nflSeasonGuess();
+  const manualSeasons = useMemo(() => athletes.filter(a => a.contractYearly && a.level !== 'NFL').map(manualSeason), [athletes]);
+  const years = useMemo(() => { const s = new Set([...agreements.map(x => x.year).filter(Boolean), ...manualSeasons]); s.add(new Date().getFullYear()); s.add(nflSeasonGuess()); return [...s].sort(); }, [agreements, manualSeasons]);
   // Auto: the NFL season while NFL is shown; otherwise this year if it has
   // agreements, else the next year that does, else the latest one on file.
   const year = yearPick || (() => {
     if (levels.includes('NFL')) return nflSeasonGuess();
-    const now = new Date().getFullYear(), have = new Set(agreements.map(x => x.year));
+    const now = nflSeasonGuess(), have = new Set([...agreements.map(x => x.year), ...manualSeasons]);
     if (have.has(now)) return now;
     const later = years.find(y => y > now && have.has(y));
     return later || (have.size ? Math.max(...have) : now);
@@ -13717,6 +13729,8 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
       const yearly = moneyNum(a.contractYearly) || moneyNum(a.contractAav);
       if (!yearly) return;
       const manual = !!moneyNum(a.contractYearly), gtd = moneyNum(a.contractGuaranteed), tot = moneyNum(a.contractTotal);
+      // A manual amount is for one season; Spotrac figures are current terms.
+      if (manual && a.level !== 'NFL' && manualSeason(a) !== year) return;
       out.push({
         a, key: `sp-${a.level}-${a.name}`, agreements: [], yearly, max: manual ? yearly : (tot || yearly), manual,
         team: a.nflTeam || a.college || '', levelFilter: a.level,
@@ -13724,7 +13738,7 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
       });
     });
     return out.sort((x, y) => y.yearly - x.yearly);
-  }, [athletes, agreements, year]);
+  }, [athletes, agreements, year, manualSeasons]);
   const teams = useMemo(() => [...new Set(deals.map(d => d.team).filter(Boolean))].sort(), [deals]);
   const list = deals.filter(d => {
     const g = contractPosGroup(d.a.position);

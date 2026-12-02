@@ -28,6 +28,7 @@
 //
 // All calls require an admin session (company logins only).
 const { authState } = require('../lib/auth');
+const { seasonFor } = require('../lib/nfl-pay');
 const OWNERS = String(process.env.USAGE_OWNERS || 'tyler@milkhoneyla.com').toLowerCase().split(',').map(x => x.trim()).filter(Boolean);
 
 const API = 'https://api.box.com/2.0';
@@ -38,7 +39,9 @@ const API = 'https://api.box.com/2.0';
 // folders appear there automatically.
 const ROOTS = { sports: ['Milk & Honey Portal', 'Sports'], music: ['Milk & Honey Portal', 'Music'] };
 // Every person's folder holds these three; new uploads always land in one.
+// Contracts is split one level further by season: Contracts/2026/…
 const SUBS = { contracts: 'Contracts', marketing: 'Marketing', misc: 'Miscellaneous' };
+const seasonOf = (y) => /^20\d\d$/.test(String(y || '')) ? String(y) : String(seasonFor(new Date()));
 
 // Service-account token + root folder ids, cached per warm instance.
 let cachedToken = null, cachedTokenExp = 0;
@@ -128,7 +131,18 @@ async function personTree(token, kind, person) {
   const lists = await Promise.all(Object.values(subIds).map(id => listItems(token, id)));
   const folders = {};
   Object.keys(subIds).forEach((k, i) => { folders[k] = { id: subIds[k], items: fileRows(lists[i]) }; });
+  // Contracts: files live in season folders; list those too, tagged by year.
+  const yearFolders = lists[0].filter(e => e.type === 'folder' && /^20\d\d$/.test(e.name));
+  const yearLists = await Promise.all(yearFolders.map(f => listItems(token, f.id)));
+  folders.contracts.years = Object.fromEntries(yearFolders.map(f => [f.name, f.id]));
+  folders.contracts.items = [...folders.contracts.items.map(x => ({ ...x, year: '' })), ...yearFolders.flatMap((f, i) => fileRows(yearLists[i]).map(x => ({ ...x, year: f.name })))]
+    .sort((a, b) => (b.year || '').localeCompare(a.year || '') || (b.modifiedAt || '').localeCompare(a.modifiedAt || ''));
   return { folderId, folders, loose: fileRows(top) };
+}
+// Contracts/<season> folder id, created when missing.
+async function seasonFolder(token, tree, year) {
+  const y = seasonOf(year);
+  return tree.folders.contracts.years[y] || (tree.folders.contracts.years[y] = await findOrCreateFolder(token, tree.folders.contracts.id, y));
 }
 
 // Exchange the service token for one that can only touch this one folder —
@@ -246,7 +260,8 @@ module.exports = async (req, res) => {
       const scoped = await downscope(token, tree.folderId);
       const items = [...tree.loose, ...Object.values(tree.folders).flatMap(f => f.items)]
         .sort((a, b) => (b.modifiedAt || '').localeCompare(a.modifiedAt || ''));
-      return res.json({ ...tree, uploadTo: tree.folders[sub].id, items, token: scoped });
+      const uploadTo = sub === 'contracts' ? await seasonFolder(token, tree, req.query.year) : tree.folders[sub].id;
+      return res.json({ ...tree, uploadTo, items, token: scoped });
     }
 
     if (req.method === 'POST') {
@@ -273,12 +288,15 @@ module.exports = async (req, res) => {
       }
       if (action === 'organize' && req.body.person) {
         const tree = await personTree(token, String(req.body.kind || 'sports'), safeName(req.body.person));
-        const into = (id) => (req.body.contracts || []).map(String).includes(id) ? 'contracts' : (req.body.marketing || []).map(String).includes(id) ? 'marketing' : 'misc';
+        // contracts: [fileId] or [{ id, year }] — the year picks the season folder.
+        const contractYear = Object.fromEntries((req.body.contracts || []).map(c => typeof c === 'object' && c ? [String(c.id), c.year] : [String(c), '']));
+        const into = (id) => id in contractYear ? 'contracts' : (req.body.marketing || []).map(String).includes(id) ? 'marketing' : 'misc';
         const moved = { contracts: 0, marketing: 0, misc: 0 }, stuck = [];
         for (const f of tree.loose) {
           const k = into(f.id);
           try {
-            await boxApi(token, `/files/${f.id}`, { method: 'PUT', body: JSON.stringify({ parent: { id: String(tree.folders[k].id) } }) });
+            const dest = k === 'contracts' ? await seasonFolder(token, tree, contractYear[f.id]) : tree.folders[k].id;
+            await boxApi(token, `/files/${f.id}`, { method: 'PUT', body: JSON.stringify({ parent: { id: String(dest) } }) });
             moved[k]++;
           } catch (e) { stuck.push(`${f.name}: ${e.message}`); }
         }
