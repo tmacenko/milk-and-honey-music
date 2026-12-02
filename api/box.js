@@ -23,8 +23,12 @@
 //        → one-time tidy: files still loose at the person's root move into
 //          Contracts / Marketing by id, everything else into Miscellaneous.
 //
+// GET  ?invite=email → owner-only: adds that Box user as an Editor on the
+//        portal folder so it shows up in their own Box (idempotent).
+//
 // All calls require an admin session (company logins only).
 const { authState } = require('../lib/auth');
+const OWNERS = String(process.env.USAGE_OWNERS || 'tyler@milkhoneyla.com').toLowerCase().split(',').map(x => x.trim()).filter(Boolean);
 
 const API = 'https://api.box.com/2.0';
 // The folder tree lives in the COMPANY Box: Tyler created "Milk & Honey
@@ -150,12 +154,28 @@ async function downscope(token, folderId) {
 const safeName = (s) => String(s || '').trim().replace(/[/\\]/g, '-').slice(0, 100);
 
 module.exports = async (req, res) => {
-  const { configured, admin } = authState(req);
+  const { configured, admin, user } = authState(req);
   if (configured && !admin) return res.status(401).json({ error: 'Not authorized' });
   if (!envOk()) return res.status(501).json({ error: 'Box is not connected yet (missing BOX_* env vars).' });
 
   try {
     const token = await serviceToken();
+
+    if (req.method === 'GET' && req.query.invite) {
+      if (!user || !OWNERS.includes(String(user.email || '').toLowerCase())) return res.status(403).json({ error: 'Owner only' });
+      const login = String(req.query.invite).trim().toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(login)) return res.status(400).json({ error: 'Bad email' });
+      const portalId = await findOrCreateFolder(token, '0', ROOTS.sports[0]);
+      try {
+        const c = await boxApi(token, '/collaborations', {
+          method: 'POST', body: JSON.stringify({ item: { type: 'folder', id: String(portalId) }, accessible_by: { type: 'user', login }, role: 'editor' }),
+        });
+        return res.json({ ok: true, folder: ROOTS.sports[0], login, role: c.role, status: c.status });
+      } catch (e) {
+        if (/already|user_already_collaborator|409/.test(e.message)) return res.json({ ok: true, folder: ROOTS.sports[0], login, existed: true });
+        throw e;
+      }
+    }
 
     // Read-only diagnostics: proves auth works and shows what the service
     // account can see at its root (collaborated folders appear there).
