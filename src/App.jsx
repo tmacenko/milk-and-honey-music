@@ -3198,6 +3198,39 @@ const EYEBROW = { fontSize: 10, fontWeight: 700, textTransform: "uppercase", let
 const LINK_BTN = { background: "none", border: "none", color: G.green, cursor: "pointer", fontSize: 12.5, fontWeight: 600, padding: 0, fontFamily: ff };
 const GHOST_BTN = { background: G.surfaceRaised, border: `1px solid ${G.surfaceBorder}`, borderRadius: 8, padding: "6px 12px", fontSize: 12.5, fontWeight: 600, color: G.green, cursor: "pointer", fontFamily: ff };
 
+// One control height for filter rows: segmented switches, the filter menu,
+// selects and search all sit on it.
+const CONTROL = { height: 34, borderRadius: 10, border: `1px solid ${G.surfaceBorder}`, background: G.surface, fontSize: 13, fontFamily: ff, color: G.text, boxSizing: "border-box" };
+// Single-choice switch: one bordered track, the active option in green.
+function Segmented({ value, options, onChange }) {
+  return (
+    <div style={{ ...CONTROL, display: "inline-flex", alignItems: "center", padding: 3, gap: 2, flexShrink: 0 }}>
+      {options.map(([k, label]) => {
+        const on = value === k;
+        return (
+          <button key={k} onClick={() => onChange(k)}
+            onMouseEnter={e => { if (!on) e.currentTarget.style.background = G.surfaceRaised; }}
+            onMouseLeave={e => { if (!on) e.currentTarget.style.background = "transparent"; }}
+            style={{ height: 26, padding: "0 12px", borderRadius: 7, border: "none", background: on ? G.greenSubtle : "transparent", color: on ? G.green : G.textSecondary, fontSize: 12.5, fontWeight: on ? 700 : 600, cursor: "pointer", fontFamily: ff, whiteSpace: "nowrap", transition: "background 0.12s" }}>
+            {label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+// Native select dressed as a control, with its own chevron.
+function ControlSelect({ value, onChange, options, title, style }) {
+  return (
+    <div style={{ position: "relative", flexShrink: 0, ...style }}>
+      <select value={value} onChange={e => onChange(e.target.value)} title={title}
+        style={{ ...CONTROL, appearance: "none", WebkitAppearance: "none", padding: "0 26px 0 12px", fontWeight: 600, cursor: "pointer", outline: "none", width: "100%" }}>
+        {options.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+      </select>
+      <span style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", fontSize: 9, color: G.textTertiary, pointerEvents: "none" }}>▾</span>
+    </div>
+  );
+}
 function Chip({ text, tone = 'neutral' }) {
   const c = tone === 'good' ? { color: G.green, background: G.greenSubtle }
     : tone === 'bad' ? { color: G.red, border: `1px solid ${G.red}` }
@@ -5369,8 +5402,16 @@ function ThisWeekendModule({ athletes, user, isMobile, onOpenAthlete, fullPage, 
       : `${it.g.clients.map(a => `${a.name} ${a.nflTeam || ''} ${a.college || ''}`).join(' ')} ${it.g.ev.teams.map(t => `${t.name} ${t.location} ${t.short}`).join(' ')} ${it.g.ev.network}`;
     items = items.filter(it => hay(it).toLowerCase().includes(qn));
   }
-  const COLLAPSED = 6;
+  const COLLAPSED = isMobile ? 4 : 6;
   const visibleItems = fullPage || expanded ? items : items.slice(0, COLLAPSED);
+  const hidden = items.length - visibleItems.length;
+  // Phone row: a narrow when-column, then matchup over the clients as text.
+  const nameRun = (list) => list.map((a, i) => (
+    <span key={a.name}>
+      {i > 0 && <span style={{ color: G.textTertiary }}>, </span>}
+      <span onClick={() => onOpenAthlete(a)} style={{ fontWeight: isMine(a) ? 700 : 500, color: isMine(a) ? G.text : G.textSecondary, cursor: "pointer" }}>{a.name}</span>
+    </span>
+  ));
   const subParts = [
     shownGames.length ? `${shownGames.length} game${shownGames.length === 1 ? '' : 's'}` : '',
     shownBdays.length ? `${shownBdays.length} birthday${shownBdays.length === 1 ? '' : 's'}` : '',
@@ -5419,6 +5460,18 @@ function ThisWeekendModule({ athletes, user, isMobile, onOpenAthlete, fullPage, 
         if (it.kind === 'bday') {
           const a = it.a;
           const bday = it.date.toDateString() === todayKey ? 'Today' : it.date.toLocaleDateString('en-US', { weekday: 'short' });
+          if (isMobile) return (
+            <div key={'b' + a.name} style={{ display: "flex", gap: 10, padding: "8px 0", borderBottom: last ? "none" : `1px solid ${G.surfaceBorder}` }}>
+              <div style={{ width: 64, flexShrink: 0 }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: G.text }}>{bday}</div>
+                <div style={{ fontSize: 11.5, color: G.textTertiary }}>{it.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</div>
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 13, fontWeight: 600, color: G.yellow }}>Birthday</div>
+                <div style={{ fontSize: 12, marginTop: 1 }}>{nameRun([a])}</div>
+              </div>
+            </div>
+          );
           return (
             <div key={'b' + a.name} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderBottom: last ? "none" : `1px solid ${G.surfaceBorder}`, flexWrap: "wrap" }}>
               <div style={{ width: 92, flexShrink: 0 }}>
@@ -5441,6 +5494,28 @@ function ThisWeekendModule({ athletes, user, isMobile, onOpenAthlete, fullPage, 
         const live = ev.state === 'in';
         const done = ev.state === 'post';
         const day = ev.date.toDateString() === todayKey ? 'Today' : ev.date.toLocaleDateString('en-US', { weekday: 'short' });
+        if (isMobile) return (
+          <div key={ev.id} style={{ display: "flex", gap: 10, padding: "8px 0", borderBottom: last ? "none" : `1px solid ${G.surfaceBorder}` }}>
+            <div style={{ width: 64, flexShrink: 0 }}>
+              {live ? <div style={{ fontSize: 12, fontWeight: 700, color: G.yellow }}>LIVE</div>
+                : done ? <div style={{ fontSize: 12, fontWeight: 700, color: G.textTertiary }}>Final</div>
+                : <div style={{ fontSize: 13, fontWeight: 700, color: G.text }}>{day}</div>}
+              <div style={{ fontSize: 11.5, color: G.textTertiary, whiteSpace: "nowrap" }}>{live ? ev.statusDetail : done ? '' : ev.date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</div>
+            </div>
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <a href={gameUrl(ev)} target="_blank" rel="noreferrer" style={{ display: "flex", alignItems: "center", gap: 6, textDecoration: "none", minWidth: 0 }}>
+                {away.logo && <img src={away.logo} alt="" width={15} height={15} style={{ flexShrink: 0 }} />}
+                <span style={{ fontSize: 13, fontWeight: 600, color: G.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                  {teamLabel(ev, away)}{done ? ` ${away.score ?? ''}` : ''} <span style={{ color: G.textTertiary, fontWeight: 500 }}>@</span> {teamLabel(ev, home)}{done ? ` ${home.score ?? ''}` : ''}
+                </span>
+                {home.logo && <img src={home.logo} alt="" width={15} height={15} style={{ flexShrink: 0 }} />}
+                <span style={{ flex: 1 }} />
+                {ev.network && !done && <span style={{ fontSize: 11.5, color: G.textTertiary, whiteSpace: "nowrap", flexShrink: 0 }}>{ev.network}</span>}
+              </a>
+              <div style={{ fontSize: 12, marginTop: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{nameRun(g.clients)}</div>
+            </div>
+          </div>
+        );
         return (
           <div key={ev.id} style={{ display: "flex", alignItems: isMobile ? "flex-start" : "center", gap: isMobile ? 6 : 12, padding: "10px 0", borderBottom: last ? "none" : `1px solid ${G.surfaceBorder}`, flexDirection: isMobile ? "column" : "row" }}>
             <div style={{ width: isMobile ? "auto" : 92, flexShrink: 0 }}>
@@ -5480,6 +5555,11 @@ function ThisWeekendModule({ athletes, user, isMobile, onOpenAthlete, fullPage, 
         );
       })}
       </div>
+      {!fullPage && items.length > COLLAPSED && (
+        <button onClick={() => setExpanded(e => !e)} style={{ ...LINK_BTN, marginTop: 8, fontSize: 12.5 }}>
+          {expanded ? 'Show less' : `+${hidden} more`}
+        </button>
+      )}
     </div>
   );
 }
@@ -6006,8 +6086,7 @@ function SportsDashboard({ athletes, isMobile, onOpenAthlete, onGoRoster, onShow
           style={{ marginTop: 12, background: G.surface, border: `1px solid ${G.cardBorder}`, boxShadow: G.cardShadow, borderRadius: 10, padding: "8px 14px", display: "flex", alignItems: "center", gap: 10, cursor: "pointer", transition: `all 0.18s ${G.ease}` }}>
           <span style={{ width: 7, height: 7, borderRadius: "50%", background: G.green, flexShrink: 0 }} />
           <span style={{ fontSize: 13, color: G.textSecondary }}>
-            <b style={{ color: G.text, fontWeight: 700 }}>{dealAlerts.length} pending notifications</b>
-            <span style={{ color: G.textTertiary }}> · new brand deals</span>
+            <b style={{ color: G.text, fontWeight: 700 }}>{dealAlerts.length} new brand deals</b>
           </span>
           <div style={{ flex: 1 }} />
           <span style={{ color: G.green, fontWeight: 700, fontSize: 12.5, whiteSpace: "nowrap" }}>View →</span>
@@ -6352,10 +6431,6 @@ function TracklistsModule({ clients, isMobile, onOpenClient, onShowAll, fullPage
       })}
     </div>
   );
-  const pill = (on, label, onClick) => (
-    <button key={label} onClick={onClick}
-      style={{ padding: "4px 10px", borderRadius: 99, border: `1px solid ${on ? G.green : G.surfaceBorder}`, background: on ? G.greenSubtle : "transparent", color: on ? G.green : G.textTertiary, fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: ff }}>{label}</button>
-  );
   const spotlightStrip = spotlight.length > 0 && (
     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", margin: "10px 0 14px" }}>
       {spotlight.map(({ c, top, hits }) => (
@@ -6405,10 +6480,7 @@ function TracklistsModule({ clients, isMobile, onOpenClient, onShowAll, fullPage
           <span>1001Tracklists charts</span><span style={{ opacity: 0.45, transition: "opacity 0.15s" }}>→</span>
         </button>
         <div style={{ flex: 1 }} />
-        <div style={{ display: "flex", gap: 4 }}>
-          {pill(tab === 'tracks', 'Tracks', () => setTab('tracks'))}
-          {pill(tab === 'sets', 'DJ sets', () => setTab('sets'))}
-        </div>
+        <Segmented value={tab} options={[['tracks', 'Tracks'], ['sets', 'DJ sets']]} onChange={setTab} />
       </div>
       {spotlightStrip}
       {tab === 'sets' ? columns(TL_SET_CHARTS, setRow) : columns(TL_TRACK_CHARTS, trackRow)}
@@ -11357,7 +11429,7 @@ function RecruitingBoard({ isMobile, user, athletes, staff, onPromoted }) {
         <button onClick={() => setEditing('new')} style={{ background: G.green, color: "#0a0a0a", border: "none", borderRadius: 10, padding: "9px 14px", fontWeight: 700, fontSize: 13, cursor: "pointer", fontFamily: ff, whiteSpace: "nowrap" }}>+ Add</button>
       </div>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 14 }}>
-        {['High School', 'College'].map(lv => levelChipBtn(recTab === lv, lv, () => { if (recTab !== lv) { setRecTab(lv); setKlass('All'); } }))}
+        <Segmented value={recTab} options={[['High School', 'High School'], ['College', 'College']]} onChange={lv => { if (recTab !== lv) { setRecTab(lv); setKlass('All'); } }} />
         <div style={{ width: 10 }} />
         {isMobile ? (
           <FilterMenu compact sections={sections} active={filterActive} label={filterLabel}
@@ -13678,10 +13750,6 @@ function AgreementList({ items, onChanged, canEdit = true, isMobile }) {
 
 function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
   const [levels, setLevels] = useCachedState('contracts.levels', ['NFL', 'College']);
-  const toggleLevel = (l) => setLevels(prev => {
-    const next = prev.includes(l) ? prev.filter(x => x !== l) : [...prev, l];
-    return next.length ? next : ['NFL', 'College'];
-  });
   const [agent, setAgent] = useCachedState('contracts.agent', 'All');
   const [side, setSide] = useCachedState('contracts.side', 'All');
   const [group, setGroup] = useCachedState('contracts.group', 'All');
@@ -13854,9 +13922,6 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
   const filterActive = agent !== 'All' || side !== 'All' || team !== 'All';
   const filterLabel = [agent !== 'All' ? agent : null, posValue !== 'All' ? posValue : null, team !== 'All' ? team : null].filter(Boolean).join(', ') || 'All';
   const card = { background: G.surface, border: `1px solid ${G.cardBorder}`, boxShadow: G.cardShadow, borderRadius: 14, padding: 16 };
-  const pill = (on, label, onClick) => (
-    <button key={label} onClick={onClick} style={{ background: on ? G.text : "transparent", color: on ? G.bg : G.textSecondary, border: `1px solid ${on ? G.text : G.surfaceBorder}`, borderRadius: 20, padding: "6px 14px", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: ff }}>{label}</button>
-  );
   const thStyle = (key, right) => ({ textAlign: right ? "right" : "left", padding: "10px 16px", fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: sortCol === key ? G.green : G.textTertiary, borderBottom: `1px solid ${G.surfaceBorder}`, cursor: "pointer", whiteSpace: "nowrap", userSelect: "none" });
   const cols = isMobile ? [['player', 'Player'], ['yearly', '$ / Year', true]] : [['player', 'Player'], ['position', 'Position'], ['team', 'Team'], ['yearly', '$ / Year', true], ['max', 'Max', true], ['terms', 'Terms']];
   const tableWrap = { background: G.surface, border: `1px solid ${G.cardBorder}`, boxShadow: G.cardShadow, borderRadius: 14, overflow: "hidden" };
@@ -13882,26 +13947,34 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
           { label: 'Average / year', value: list.length ? fmt(sum / list.length) : '', wide: true },
         ]} />
       </div>
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 14 }}>
-        {pill(mode === 'contracts', 'Contracts', () => setMode('contracts'))}
-        {pill(mode === 'payouts', 'Payouts', () => setMode('payouts'))}
-        {mode === 'payouts' && (<>
-          <div style={{ width: 10 }} />
-          {pill(payScope === 'upcoming', 'Upcoming', () => setPayScope('upcoming'))}
-          {pill(payScope === 'paid', 'Paid', () => setPayScope('paid'))}
-        </>)}
-        <div style={{ width: 10 }} />
-        {['NFL', 'College'].map(lv => levelChipBtn(levels.includes(lv), lv, () => toggleLevel(lv)))}
-        <FilterMenu compact={isMobile} sections={sections} active={filterActive} label={filterLabel}
-          onAll={() => { setLevels(['NFL', 'College']); setAgent('All'); setSide('All'); setGroup('All'); setTeam('All'); }} />
-        <div style={{ flex: 1 }} />
-        <select value={year} onChange={e => setYear(parseInt(e.target.value, 10))} title="Season year"
-          style={{ ...inputBase, width: "auto", padding: "7px 10px", fontSize: 12.5, fontWeight: 600, cursor: "pointer" }}>
-          {[...years].reverse().map(y => <option key={y} value={y}>{y}</option>)}
-        </select>
-        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search contracts..."
-          style={{ ...inputBase, width: isMobile ? 120 : 200, padding: "7px 11px", fontSize: 12 }} />
-      </div>
+      {(() => {
+        const levelKey = levels.length === 2 ? 'all' : levels[0];
+        const switches = (<>
+          <Segmented value={mode} options={[['contracts', 'Contracts'], ['payouts', 'Payouts']]} onChange={setMode} />
+          {mode === 'payouts' && <Segmented value={payScope} options={[['upcoming', 'Upcoming'], ['paid', 'Paid']]} onChange={setPayScope} />}
+          <Segmented value={levelKey} options={[['all', 'All'], ['NFL', 'NFL'], ['College', 'College']]} onChange={k => setLevels(k === 'all' ? ['NFL', 'College'] : [k])} />
+          <FilterMenu compact={isMobile} sections={sections} active={filterActive} label={filterLabel}
+            onAll={() => { setAgent('All'); setSide('All'); setGroup('All'); setTeam('All'); }} />
+        </>);
+        const yearPick = <ControlSelect value={String(year)} onChange={v => setYear(parseInt(v, 10))} title="Season" options={[...years].reverse().map(y => [String(y), String(y)])} />;
+        const search = <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search" aria-label="Search contracts"
+          style={{ ...CONTROL, padding: "0 12px", outline: "none", width: isMobile ? "100%" : 200 }} />;
+        return isMobile ? (
+          <div style={{ marginBottom: 14 }}>
+            <div className="mh-hscroll" style={{ display: "flex", gap: 8, alignItems: "center", overflowX: "auto", margin: "0 -16px", padding: "0 16px 8px" }}>
+              {switches}{yearPick}
+            </div>
+            {search}
+          </div>
+        ) : (
+          <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 14 }}>
+            {switches}
+            <div style={{ flex: 1 }} />
+            {yearPick}
+            {search}
+          </div>
+        );
+      })()}
       {mode === 'payouts' ? (
         <div style={tableWrap}>
           {payList.length === 0 ? empty(payScope === 'paid' ? `Nothing paid out yet for ${year}.` : `Nothing scheduled for ${year}.`) : (
@@ -16085,12 +16158,6 @@ function App() {
             <div style={{ flexShrink: 0, position: "sticky", top: 0, zIndex: 40, background: G.bg }}>
               {/* Row 1: logo (left) + export + profile (right) — always just these three */}
               <div style={{ padding: "14px 16px 10px", display: "flex", gap: 8, alignItems: "center" }}>
-                {isAdmin && (
-                  <button onClick={() => setMobileNavOpen(true)} aria-label="Menu"
-                    style={{ background: G.surface, border: `1px solid ${G.surfaceBorder}`, borderRadius: 10, padding: "7px 9px", cursor: "pointer", color: G.text, display: "flex", alignItems: "center", flexShrink: 0 }}>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg>
-                  </button>
-                )}
                 <img src="/mh-logo.png" alt="Milk & Honey" onClick={() => setView('roster')} style={{ height: 28, objectFit: "contain", flexShrink: 0, cursor: "pointer" }} />
                 {isAdmin && <img src="/targa-logo.png" alt="Targa" style={{ height: 15, objectFit: "contain", flexShrink: 0 }} />}
                 <div style={{ flex: 1 }} />
