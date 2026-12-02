@@ -2,18 +2,26 @@
 //
 // The app authenticates server-to-server as its Box service account (Client
 // Credentials Grant) and keeps a simple folder tree in that account's storage:
-//   Athletes/<player name>/…   Clients/<client name>/…
+//   Milk & Honey Portal/Sports|Music/<person>/Contracts|Marketing|Miscellaneous
 // Folders are found by name and created on demand — no sheet schema changes.
 // Team members see the same tree in normal Box once the service account's
 // folders are shared with them (one-time collaboration invite).
 //
-// GET  ?person=Name&kind=sports|music
-//        → { folderId, items:[{id,name,size,modifiedAt}], token }
-//          `token` is downscoped to THAT folder only (upload/download/preview)
-//          so the browser can push files straight to upload.box.com — big
-//          files never pass through this function (Vercel caps bodies ~4.5MB).
+// GET  ?person=Name&kind=sports|music[&sub=contracts|marketing|misc]
+//        → { folderId, uploadTo, token, folders:{ contracts|marketing|misc:
+//            { id, items:[{id,name,size,modifiedAt}] } }, loose:[files still at
+//            the person's root], items:[every file] }
+//          `token` is downscoped to the person's folder (upload/download/
+//          preview, covers its subfolders) so the browser can push files
+//          straight to upload.box.com — big files never pass through this
+//          function (Vercel caps bodies ~4.5MB). `uploadTo` is the subfolder
+//          id for `sub` (Miscellaneous when omitted).
 // GET  ?download=fileId → { url } — a short-lived direct download link.
 // POST { action:'delete', fileId } → moves the file to the Box trash.
+// POST { action:'copy', fileId, person, kind, sub } → copy into that subfolder.
+// POST { action:'organize', person, kind, contracts:[fileIds], marketing:[fileIds] }
+//        → one-time tidy: files still loose at the person's root move into
+//          Contracts / Marketing by id, everything else into Miscellaneous.
 //
 // All calls require an admin session (company logins only).
 const { authState } = require('../lib/auth');
@@ -25,6 +33,8 @@ const API = 'https://api.box.com/2.0';
 // (and if ever missing, creates) this path from its own root — collaborated
 // folders appear there automatically.
 const ROOTS = { sports: ['Milk & Honey Portal', 'Sports'], music: ['Milk & Honey Portal', 'Music'] };
+// Every person's folder holds these three; new uploads always land in one.
+const SUBS = { contracts: 'Contracts', marketing: 'Marketing', misc: 'Miscellaneous' };
 
 // Service-account token + root folder ids, cached per warm instance.
 let cachedToken = null, cachedTokenExp = 0;
@@ -95,6 +105,28 @@ async function rootFor(token, kind) {
   return id;
 }
 
+const listItems = (token, folderId) => boxApi(token, `/folders/${folderId}/items?limit=1000&fields=id,name,type,size,modified_at`).then(d => d.entries || []);
+const fileRows = (entries) => entries.filter(e => e.type === 'file')
+  .map(e => ({ id: e.id, name: e.name, size: e.size || 0, modifiedAt: e.modified_at || '' }))
+  .sort((a, b) => (b.modifiedAt || '').localeCompare(a.modifiedAt || ''));
+
+// A person's folder plus its three subfolders (created when missing), with
+// the files in each and whatever is still loose at the root.
+async function personTree(token, kind, person) {
+  const rootId = await rootFor(token, kind);
+  const folderId = await findOrCreateFolder(token, rootId, person);
+  const top = await listItems(token, folderId);
+  const subIds = {};
+  for (const [k, name] of Object.entries(SUBS)) {
+    const hit = top.find(e => e.type === 'folder' && e.name.toLowerCase() === name.toLowerCase());
+    subIds[k] = hit ? hit.id : await findOrCreateFolder(token, folderId, name);
+  }
+  const lists = await Promise.all(Object.values(subIds).map(id => listItems(token, id)));
+  const folders = {};
+  Object.keys(subIds).forEach((k, i) => { folders[k] = { id: subIds[k], items: fileRows(lists[i]) }; });
+  return { folderId, folders, loose: fileRows(top) };
+}
+
 // Exchange the service token for one that can only touch this one folder —
 // safe to hand to the browser for direct uploads/downloads.
 async function downscope(token, folderId) {
@@ -159,6 +191,14 @@ module.exports = async (req, res) => {
       return res.json(out);
     }
 
+    // ?people=sports|music → the person folders under that root (names only),
+    // for the one-time organize pass.
+    if (req.method === 'GET' && req.query.people) {
+      const rootId = await rootFor(token, String(req.query.people));
+      const items = await listItems(token, rootId);
+      return res.json({ people: items.filter(e => e.type === 'folder').map(e => e.name).sort() });
+    }
+
     // Box's hosted preview for one file — an expiring (~60 min) URL that
     // renders docs/images/video inside an iframe, no download needed.
     if (req.method === 'GET' && req.query.preview) {
@@ -181,17 +221,12 @@ module.exports = async (req, res) => {
       const person = safeName(req.query.person);
       const kind = String(req.query.kind || 'sports');
       if (!person) return res.status(400).json({ error: 'Missing person' });
-      const rootId = await rootFor(token, kind);
-      const folderId = await findOrCreateFolder(token, rootId, person);
-      const [list, scoped] = await Promise.all([
-        boxApi(token, `/folders/${folderId}/items?limit=1000&fields=id,name,type,size,modified_at`),
-        downscope(token, folderId),
-      ]);
-      const items = (list.entries || [])
-        .filter(e => e.type === 'file')
-        .map(e => ({ id: e.id, name: e.name, size: e.size || 0, modifiedAt: e.modified_at || '' }))
+      const sub = SUBS[req.query.sub] ? req.query.sub : 'misc';
+      const tree = await personTree(token, kind, person);
+      const scoped = await downscope(token, tree.folderId);
+      const items = [...tree.loose, ...Object.values(tree.folders).flatMap(f => f.items)]
         .sort((a, b) => (b.modifiedAt || '').localeCompare(a.modifiedAt || ''));
-      return res.json({ folderId, items, token: scoped });
+      return res.json({ ...tree, uploadTo: tree.folders[sub].id, items, token: scoped });
     }
 
     if (req.method === 'POST') {
@@ -203,8 +238,8 @@ module.exports = async (req, res) => {
       // Copy an existing file into another person's folder (multi-client brand
       // deals put a copy in every tagged player's folder).
       if (action === 'copy' && fileId && req.body.person) {
-        const rootId = await rootFor(token, String(req.body.kind || 'sports'));
-        const folderId = await findOrCreateFolder(token, rootId, safeName(req.body.person));
+        const tree = await personTree(token, String(req.body.kind || 'sports'), safeName(req.body.person));
+        const folderId = tree.folders[SUBS[req.body.sub] ? req.body.sub : 'misc'].id;
         try {
           const copied = await boxApi(token, `/files/${encodeURIComponent(fileId)}/copy`, {
             method: 'POST', body: JSON.stringify({ parent: { id: String(folderId) } }),
@@ -215,6 +250,19 @@ module.exports = async (req, res) => {
           if (/item_name_in_use|409/.test(e.message)) return res.json({ success: true, existed: true });
           throw e;
         }
+      }
+      if (action === 'organize' && req.body.person) {
+        const tree = await personTree(token, String(req.body.kind || 'sports'), safeName(req.body.person));
+        const into = (id) => (req.body.contracts || []).map(String).includes(id) ? 'contracts' : (req.body.marketing || []).map(String).includes(id) ? 'marketing' : 'misc';
+        const moved = { contracts: 0, marketing: 0, misc: 0 }, stuck = [];
+        for (const f of tree.loose) {
+          const k = into(f.id);
+          try {
+            await boxApi(token, `/files/${f.id}`, { method: 'PUT', body: JSON.stringify({ parent: { id: String(tree.folders[k].id) } }) });
+            moved[k]++;
+          } catch (e) { stuck.push(`${f.name}: ${e.message}`); }
+        }
+        return res.json({ success: true, moved, stuck });
       }
       return res.status(400).json({ error: 'Unknown action' });
     }

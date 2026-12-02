@@ -2650,16 +2650,20 @@ function athleteSearchMatch(a, q) {
 }
 
 // ── Documents module (Box-backed) ─────────────────────────────────────────────
-// Per-person folder in the company Box (Athletes/<name> or Clients/<name>).
-// The server hands back a token scoped to just that one folder, so uploads go
-// browser → Box directly and never hit the serverless body-size ceiling.
+// Per-person folder in the company Box (Portal/Sports|Music/<name>) with
+// Contracts, Marketing and Miscellaneous inside; each section here is one of
+// those folders and takes its own uploads. The server hands back a token
+// scoped to the person's folder, so uploads go browser → Box directly and
+// never hit the serverless body-size ceiling.
 //
+const DOC_SECTIONS = [['contracts', 'Contracts'], ['marketing', 'Marketing'], ['misc', 'Miscellaneous']];
 const BOX_DOCS_ENABLED = true;
 function DocsModule({ person, kind }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  const [drag, setDrag] = useState(false);
+  const [drag, setDrag] = useState('');
+  const [target, setTarget] = useState('misc');
   const fileRef = useRef();
   const load = useCallback(() => {
     fetch(`/api/box?person=${encodeURIComponent(person)}&kind=${kind}`)
@@ -2668,13 +2672,13 @@ function DocsModule({ person, kind }) {
       .catch(e => setErr(e.message));
   }, [person, kind]);
   useEffect(() => { setData(null); setErr(''); load(); }, [load]);
-  const uploadFiles = async (files) => {
+  const uploadFiles = async (files, sub) => {
     if (!data || !files?.length || busy) return;
     setBusy(true);
     try {
       for (const f of files) {
         const form = new FormData();
-        form.append('attributes', JSON.stringify({ name: f.name, parent: { id: String(data.folderId) } }));
+        form.append('attributes', JSON.stringify({ name: f.name, parent: { id: String(data.folders[sub].id) } }));
         form.append('file', f);
         let r = await fetch('https://upload.box.com/api/2.0/files/content', { method: 'POST', headers: { Authorization: `Bearer ${data.token}` }, body: form });
         if (r.status === 409) {
@@ -2714,22 +2718,9 @@ function DocsModule({ person, kind }) {
     setBusy(false);
   };
   const fmtSize = (n) => n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`;
-  return (
-    <div onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
-      onDrop={e => { e.preventDefault(); setDrag(false); uploadFiles([...e.dataTransfer.files]); }}
-      style={{ background: G.surface, border: drag ? `1px dashed ${G.green}` : `1px solid ${G.surfaceBorder}`, borderRadius: 14, padding: 16 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 11 }}>
-        <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.12em", color: G.textTertiary }}>Documents</div>
-        <button onClick={() => fileRef.current?.click()} disabled={!data || busy}
-          style={{ background: G.surfaceRaised, border: `1px solid ${G.surfaceBorder}`, borderRadius: 8, color: data && !busy ? G.green : G.textTertiary, cursor: data && !busy ? "pointer" : "default", padding: "5px 11px", fontSize: 12, fontWeight: 600, fontFamily: ff }}>
-          {busy ? 'Working…' : '+ Upload'}
-        </button>
-        <input ref={fileRef} type="file" multiple style={{ display: "none" }} onChange={e => { uploadFiles([...e.target.files]); e.target.value = ''; }} />
-      </div>
-      {err ? <div style={{ fontSize: 13, color: G.textTertiary }}>{err}</div>
-        : !data ? <div style={{ fontSize: 13, color: G.textTertiary }}>Loading…</div>
-        : data.items.length === 0 ? <div style={{ fontSize: 13, color: G.textTertiary }}>No documents yet — drop files here or hit Upload.</div>
-        : data.items.map((f, i, arr) => (
+  const pick = (sub) => { setTarget(sub); fileRef.current?.click(); };
+  const sections = data ? [...DOC_SECTIONS.map(([k, label]) => [k, label, data.folders[k].items]), ...(data.loose.length ? [['loose', 'Other', data.loose]] : [])] : [];
+  const fileRow = (f, i, arr) => (
           <div key={f.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0", borderBottom: i === arr.length - 1 ? "none" : `1px solid ${G.surfaceBorder}` }}>
             <div onClick={() => setPreview(f)} style={{ flex: 1, minWidth: 0, cursor: "pointer" }}>
               <div style={{ fontSize: 13, fontWeight: 600, color: G.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.name}</div>
@@ -2744,7 +2735,34 @@ function DocsModule({ person, kind }) {
             <button onClick={() => del(f)} title="Delete"
               style={{ background: "transparent", border: "none", color: G.textTertiary, cursor: "pointer", padding: 4, fontSize: 13, fontFamily: ff }}>✕</button>
           </div>
-        ))}
+  );
+  return (
+    <div style={{ background: G.surface, border: `1px solid ${G.surfaceBorder}`, borderRadius: 14, padding: 16 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
+        <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.12em", color: G.textTertiary }}>Documents</div>
+        {busy && <div style={{ fontSize: 11.5, color: G.textTertiary }}>Working…</div>}
+        <input ref={fileRef} type="file" multiple style={{ display: "none" }} onChange={e => { uploadFiles([...e.target.files], target); e.target.value = ''; }} />
+      </div>
+      {err ? <div style={{ fontSize: 13, color: G.textTertiary }}>{err}</div>
+        : !data ? <div style={{ fontSize: 13, color: G.textTertiary }}>Loading…</div>
+        : sections.map(([k, label, items]) => {
+          const canDrop = k !== 'loose';
+          return (
+            <div key={k}
+              onDragOver={canDrop ? (e => { e.preventDefault(); setDrag(k); }) : undefined} onDragLeave={canDrop ? (() => setDrag('')) : undefined}
+              onDrop={canDrop ? (e => { e.preventDefault(); setDrag(''); uploadFiles([...e.dataTransfer.files], k); }) : undefined}
+              style={{ marginTop: 12, padding: "8px 12px", borderRadius: 10, border: drag === k ? `1px dashed ${G.green}` : `1px solid ${G.surfaceBorder}`, background: drag === k ? G.surfaceRaised : "transparent" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: G.text }}>{label} <span style={{ fontWeight: 500, color: G.textTertiary, fontVariantNumeric: "tabular-nums" }}>{items.length}</span></div>
+                {canDrop && <button onClick={() => pick(k)} disabled={busy}
+                  style={{ background: "transparent", border: "none", color: busy ? G.textTertiary : G.green, cursor: busy ? "default" : "pointer", padding: "4px 0", fontSize: 12, fontWeight: 600, fontFamily: ff }}>+ Upload</button>}
+              </div>
+              {items.length === 0
+                ? <div style={{ fontSize: 11.5, color: G.textTertiary, padding: "4px 0 2px" }}>Drop files here or hit Upload.</div>
+                : items.map(fileRow)}
+            </div>
+          );
+        })}
 
       {preview && <BoxPreviewModal file={preview} onClose={() => setPreview(null)} />}
     </div>
@@ -11788,10 +11806,10 @@ function BrandDealForm({ initial, athleteNames, user, onDone, onCancel }) {
       }
       if (file && !form.open) {
         // Upload into the first tagged player's folder, then copy to the rest.
-        const meta = await (await fetch(`/api/box?person=${encodeURIComponent(names[0])}&kind=sports`)).json();
+        const meta = await (await fetch(`/api/box?person=${encodeURIComponent(names[0])}&kind=sports&sub=marketing`)).json();
         if (meta.error) throw new Error(meta.error);
         const fd = new FormData();
-        fd.append('attributes', JSON.stringify({ name: file.name, parent: { id: String(meta.folderId) } }));
+        fd.append('attributes', JSON.stringify({ name: file.name, parent: { id: String(meta.uploadTo) } }));
         fd.append('file', file);
         let r = await fetch('https://upload.box.com/api/2.0/files/content', { method: 'POST', headers: { Authorization: `Bearer ${meta.token}` }, body: fd });
         let uploaded = null;
@@ -11810,7 +11828,7 @@ function BrandDealForm({ initial, athleteNames, user, onDone, onCancel }) {
         values.fileId = uploaded?.id || '';
         values.fileName = file.name;
         for (const n of names.slice(1)) {
-          await fetch('/api/box', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'copy', fileId: values.fileId, person: n, kind: 'sports' }) }).catch(() => {});
+          await fetch('/api/box', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'copy', fileId: values.fileId, person: n, kind: 'sports', sub: 'marketing' }) }).catch(() => {});
         }
       }
       const resp = editing
@@ -13377,11 +13395,11 @@ function ContractModal({ athletes, athlete, user, isMobile, onClose, onSaved }) 
       const pick = cur.pick, files = cur.files || [];
       let fileId = '', fileName = '';
       if (files.length) {
-        const d = await (await fetch(`/api/box?person=${encodeURIComponent(pick.name)}&kind=sports`)).json();
+        const d = await (await fetch(`/api/box?person=${encodeURIComponent(pick.name)}&kind=sports&sub=contracts`)).json();
         if (d.error) throw new Error(d.error);
         for (const file of files) {
           const form = new FormData();
-          form.append('attributes', JSON.stringify({ name: file.name, parent: { id: String(d.folderId) } }));
+          form.append('attributes', JSON.stringify({ name: file.name, parent: { id: String(d.uploadTo) } }));
           form.append('file', file);
           let r = await fetch('https://upload.box.com/api/2.0/files/content', { method: 'POST', headers: { Authorization: `Bearer ${d.token}` }, body: form });
           if (r.status === 409) {
