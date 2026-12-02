@@ -13025,7 +13025,7 @@ const cLabel = (t) => <div style={{ fontSize: 10, fontWeight: 700, textTransform
 const cInput = { ...inputBase, padding: "8px 10px", fontSize: 13, width: "100%", boxSizing: "border-box" };
 const typeChip = (t) => <span style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: G.green, background: G.greenSubtle, borderRadius: 6, padding: "3px 7px", whiteSpace: "nowrap" }}>{t}</span>;
 
-// Upload-contracts form. Drop one or more PDFs → the server reads each with
+// Upload-contracts form. Drop one or more files → the server reads each with
 // AI (terms + the athlete's name, matched to the roster) → staff check each
 // one and save. Saving puts the PDF in the player's Box folder and appends a
 // Contracts row. With `athlete` set (profile), the player is fixed.
@@ -13283,6 +13283,34 @@ function NflDealTab({ a, isMobile, pad, user }) {
   );
 }
 
+// What the contract reader takes: PDFs and Word (.docx) files as-is, text
+// files, and photos / screenshots shrunk to a readable JPEG. Images dropped
+// together are one contract (its pages); every other file is its own.
+const contractKind = (fl) => {
+  const n = String(fl.name || '').toLowerCase(), t = String(fl.type || '');
+  if (t === 'application/pdf' || /\.pdf$/.test(n)) return 'pdf';
+  if (/\.docx$/.test(n) || t.includes('wordprocessingml')) return 'docx';
+  if (/\.txt$/.test(n) || t === 'text/plain') return 'txt';
+  if (t.startsWith('image/') || /\.(jpe?g|png|gif|webp|heic|heif|bmp|tiff?)$/.test(n)) return 'image';
+  return 'other';
+};
+const fileB64 = (fl) => new Promise((res, rej) => { const rd = new FileReader(); rd.onload = () => res(String(rd.result).split(',')[1] || ''); rd.onerror = rej; rd.readAsDataURL(fl); });
+async function contractFilePart(fl) {
+  const kind = contractKind(fl), name = fl.name;
+  if (kind === 'pdf') return { data: await fileB64(fl), mime: 'application/pdf', name };
+  if (kind === 'docx') return { data: await fileB64(fl), mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', name };
+  if (kind === 'txt') return { data: btoa(unescape(encodeURIComponent(await fl.text()))), mime: 'text/plain', name };
+  if (kind === 'image') {
+    let bmp;
+    try { bmp = await createImageBitmap(fl); } catch { throw new Error(`Can't open ${name} here — save it as a JPG, PNG or PDF.`); }
+    const scale = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    return { data: c.toDataURL('image/jpeg', 0.85).split(',')[1], mime: 'image/jpeg', name };
+  }
+  throw new Error(/\.doc$/i.test(name) ? `Save ${name} as PDF or .docx to read it automatically.` : `${name} can't be read automatically.`);
+}
+
 function ContractModal({ athletes, athlete, user, isMobile, onClose, onSaved }) {
   const blank = () => ({ type: 'NIL', party: '', year: String(new Date().getFullYear()), start: '', end: '', guaranteed: '', notes: '', incentives: [], payouts: [] });
   const [items, setItems] = useState([]); // { id, file, status: reading|done|manual, msg, pick, form, saved }
@@ -13298,13 +13326,12 @@ function ContractModal({ athletes, athlete, user, isMobile, onClose, onSaved }) 
   const addRow = (k, r) => patch(cur.id, it => ({ form: { ...it.form, [k]: [...it.form[k], r] } }));
   const delRow = (k, i) => patch(cur.id, it => ({ form: { ...it.form, [k]: it.form[k].filter((_, j) => j !== i) } }));
   const matches = useMemo(() => { const s = aq.trim().toLowerCase(); return s ? athletes.filter(a => a.name.toLowerCase().includes(s)).slice(0, 8) : []; }, [aq, athletes]);
-  const readPdf = async (e) => {
-    const fl = e.file;
-    if (!/\.pdf$/i.test(fl.name) && fl.type !== 'application/pdf') { patch(e.id, { status: 'manual', msg: 'Only PDFs are read automatically — enter the terms.' }); return; }
-    if (fl.size > 4e6) { patch(e.id, { status: 'manual', msg: 'Too large to read automatically — enter the terms.' }); return; }
+  const readFiles = async (e) => {
     try {
-      const b64 = await new Promise((res, rej) => { const rd = new FileReader(); rd.onload = () => res(String(rd.result).split(',')[1] || ''); rd.onerror = rej; rd.readAsDataURL(fl); });
-      const r = await fetch('/api/contract-parse', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pdf: b64, name: fl.name }) });
+      const parts = [];
+      for (const fl of e.files) parts.push(await contractFilePart(fl));
+      if (parts.reduce((t, x) => t + x.data.length, 0) > 4.3e6) throw new Error('Too large to read automatically.');
+      const r = await fetch('/api/contract-parse', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ files: parts, name: e.files[0].name }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || d.error) throw new Error(d.error || 'Read failed');
       const t = d.terms || {};
@@ -13327,11 +13354,13 @@ function ContractModal({ athletes, athlete, user, isMobile, onClose, onSaved }) 
   const addFiles = (fls) => {
     const list = [...(fls || [])].filter(Boolean);
     if (!list.length) return;
-    const entries = list.map(fl => ({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, file: fl, status: 'reading', msg: '', pick: athlete || null, form: blank(), saved: false }));
+    const images = list.filter(fl => contractKind(fl) === 'image'), docs = list.filter(fl => contractKind(fl) !== 'image');
+    const mk = (files) => ({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, files, status: 'reading', msg: '', pick: athlete || null, form: blank(), saved: false });
+    const entries = [...docs.map(fl => mk([fl])), ...(images.length ? [mk(images)] : [])];
     setItems(prev => [...prev, ...entries]);
-    entries.forEach(readPdf);
+    entries.forEach(readFiles);
   };
-  const addManual = () => setItems(prev => [...prev, { id: `${Date.now()}-m`, file: null, status: 'manual', msg: '', pick: athlete || null, form: blank(), saved: false }]);
+  const addManual = () => setItems(prev => [...prev, { id: `${Date.now()}-m`, files: [], status: 'manual', msg: '', pick: athlete || null, form: blank(), saved: false }]);
   const f = cur ? cur.form : null;
   const gtd = f ? numIn(f.guaranteed) : 0;
   const payoutSum = f ? f.payouts.reduce((s, p) => s + numIn(p.amount), 0) : 0;
@@ -13345,28 +13374,30 @@ function ContractModal({ athletes, athlete, user, isMobile, onClose, onSaved }) 
     if (!canSave) return;
     setBusy(true);
     try {
-      const pick = cur.pick, file = cur.file;
+      const pick = cur.pick, files = cur.files || [];
       let fileId = '', fileName = '';
-      if (file) {
+      if (files.length) {
         const d = await (await fetch(`/api/box?person=${encodeURIComponent(pick.name)}&kind=sports`)).json();
         if (d.error) throw new Error(d.error);
-        const form = new FormData();
-        form.append('attributes', JSON.stringify({ name: file.name, parent: { id: String(d.folderId) } }));
-        form.append('file', file);
-        let r = await fetch('https://upload.box.com/api/2.0/files/content', { method: 'POST', headers: { Authorization: `Bearer ${d.token}` }, body: form });
-        if (r.status === 409) {
-          const conflict = await r.json().catch(() => null);
-          const existingId = conflict?.context_info?.conflicts?.id;
-          if (existingId) {
-            const vf = new FormData();
-            vf.append('attributes', JSON.stringify({ name: file.name }));
-            vf.append('file', file);
-            r = await fetch(`https://upload.box.com/api/2.0/files/${existingId}/content`, { method: 'POST', headers: { Authorization: `Bearer ${d.token}` }, body: vf });
-          }
+        for (const file of files) {
+          const form = new FormData();
+          form.append('attributes', JSON.stringify({ name: file.name, parent: { id: String(d.folderId) } }));
+          form.append('file', file);
+          let r = await fetch('https://upload.box.com/api/2.0/files/content', { method: 'POST', headers: { Authorization: `Bearer ${d.token}` }, body: form });
+          if (r.status === 409) {
+            const conflict = await r.json().catch(() => null);
+            const existingId = conflict?.context_info?.conflicts?.id;
+            if (existingId) {
+              const vf = new FormData();
+              vf.append('attributes', JSON.stringify({ name: file.name }));
+              vf.append('file', file);
+              r = await fetch(`https://upload.box.com/api/2.0/files/${existingId}/content`, { method: 'POST', headers: { Authorization: `Bearer ${d.token}` }, body: vf });
+            }
         }
         if (!r.ok) throw new Error('Upload to Box failed');
         const up = await r.json().catch(() => ({}));
-        fileId = String(up?.entries?.[0]?.id || ''); fileName = file.name;
+        if (!fileId) { fileId = String(up?.entries?.[0]?.id || ''); fileName = files.length > 1 ? `${file.name} +${files.length - 1} more` : file.name; }
+        }
       }
       await postTab({ action: 'tab-append', tab: 'contracts', values: {
         player: pick.name, level: pick.level || '', type: f.type, party: f.party.trim(), year: parseInt(f.year, 10) || new Date().getFullYear(),
@@ -13389,8 +13420,8 @@ function ContractModal({ athletes, athlete, user, isMobile, onClose, onSaved }) 
       onDrop={e => { e.preventDefault(); setDrag(false); addFiles(e.dataTransfer.files); }}
       onClick={() => fileRef.current?.click()}
       style={{ border: `1px dashed ${drag ? G.green : G.surfaceBorder}`, borderRadius: 12, padding: big ? "36px 16px" : "10px 14px", textAlign: "center", cursor: "pointer", background: drag ? G.greenSubtle : "transparent" }}>
-      <div style={{ fontSize: big ? 15 : 13, fontWeight: 600, color: G.text }}>{big ? 'Drop contract PDFs here' : '+ Add more PDFs'}</div>
-      {big && <div style={{ fontSize: 12.5, color: G.textTertiary, marginTop: 6 }}>One or several. Each is read and matched to a client for you to check.</div>}
+      <div style={{ fontSize: big ? 15 : 13, fontWeight: 600, color: G.text }}>{big ? 'Drop contracts here' : '+ Add more files'}</div>
+      {big && <div style={{ fontSize: 12.5, color: G.textTertiary, marginTop: 6 }}>PDF, Word, photos or screenshots. Each is read and matched to a client for you to check.</div>}
     </div>
   );
   const reading = cur && cur.status === 'reading';
@@ -13404,7 +13435,7 @@ function ContractModal({ athletes, athlete, user, isMobile, onClose, onSaved }) 
           <div style={{ flex: 1 }} />
           <button onClick={onClose} style={{ background: "none", border: "none", color: G.textSecondary, cursor: "pointer", fontSize: 16, padding: 0, fontFamily: ff }}>✕</button>
         </div>
-        <input ref={fileRef} type="file" multiple accept=".pdf,application/pdf" style={{ display: "none" }} onChange={e => { addFiles(e.target.files); e.target.value = ''; }} />
+        <input ref={fileRef} type="file" multiple accept=".pdf,.docx,.doc,.txt,image/*,application/pdf" style={{ display: "none" }} onChange={e => { addFiles(e.target.files); e.target.value = ''; }} />
         {!cur ? (<>
           {dropZone(true)}
           <div style={{ textAlign: "center" }}>{rowBtn('Enter terms without a PDF', addManual)}</div>
@@ -13413,15 +13444,15 @@ function ContractModal({ athletes, athlete, user, isMobile, onClose, onSaved }) 
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               {items.map((it, i) => (
                 <button key={it.id} onClick={() => setIdx(i)} style={{ background: i === idx ? G.text : G.surfaceRaised, color: i === idx ? G.bg : it.saved ? G.textTertiary : G.text, border: `1px solid ${i === idx ? G.text : G.surfaceBorder}`, borderRadius: 20, padding: "4px 10px", fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: ff, maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textDecoration: it.saved ? "line-through" : "none" }}>
-                  {it.saved ? '✓ ' : it.status === 'reading' ? '… ' : ''}{it.pick ? it.pick.name : it.file ? it.file.name : 'Manual entry'}
+                  {it.saved ? '✓ ' : it.status === 'reading' ? '… ' : ''}{it.pick ? it.pick.name : it.files?.length ? it.files[0].name : 'Manual entry'}
                 </button>
               ))}
             </div>
           )}
           <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", background: G.surfaceRaised, borderRadius: 10 }}>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 13, fontWeight: 600, color: G.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cur.file ? cur.file.name : 'No PDF — terms entered by hand'}</div>
-              <div style={{ fontSize: 11.5, color: statusColor, marginTop: 2 }}>{cur.saved ? 'Saved.' : reading ? 'Reading contract…' : cur.msg || (cur.file ? 'Check the terms, then save.' : '')}</div>
+              <div style={{ fontSize: 13, fontWeight: 600, color: G.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cur.files?.length ? (cur.files.length > 1 ? `${cur.files[0].name} +${cur.files.length - 1} more` : cur.files[0].name) : 'No file — terms entered by hand'}</div>
+              <div style={{ fontSize: 11.5, color: statusColor, marginTop: 2 }}>{cur.saved ? 'Saved.' : reading ? 'Reading contract…' : cur.msg || (cur.files?.length ? 'Check the terms, then save.' : '')}</div>
             </div>
             {items.length === 1 && !athlete && <button onClick={() => fileRef.current?.click()} style={{ ...ghost, padding: "6px 10px", fontSize: 12.5 }}>+ Add PDF</button>}
           </div>
@@ -13572,7 +13603,7 @@ function AgreementList({ items, onChanged, canEdit = true, isMobile }) {
             {x.notes && <div style={{ fontSize: 12.5, color: G.textSecondary, marginTop: 10 }}>{x.notes}</div>}
             <div style={{ display: "flex", gap: 14, marginTop: 10, alignItems: "center" }}>
               {x.payouts.length > 4 && <button onClick={() => setOpenSched(o => ({ ...o, [x.row]: !o[x.row] }))} style={link}>{folded ? `Show ${x.payouts.length} payouts` : 'Hide payouts'}</button>}
-              {x.fileId && <button onClick={() => setPreview({ id: x.fileId, name: x.fileName || 'Contract' })} style={link}>Open PDF</button>}
+              {x.fileId && <button onClick={() => setPreview({ id: x.fileId, name: x.fileName || 'Contract' })} style={link}>Open file</button>}
               {x.payouts.length > 0 && <span style={{ fontSize: 11.5, color: G.textTertiary, fontVariantNumeric: "tabular-nums" }}>{usd(paid)} of {usd(x.payouts.reduce((t, p) => t + p.amount, 0))} paid</span>}
               {!isMobile && x.createdBy && <span style={{ fontSize: 11.5, color: G.textTertiary }}>Added by {x.createdBy}{x.createdAt ? ` · ${fmtDay(x.createdAt)}` : ''}</span>}
               <div style={{ flex: 1 }} />
