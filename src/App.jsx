@@ -1716,7 +1716,7 @@ function ClientDetail({ client: c, logos, staff, onBack, onEdit, isMobile, isAdm
     usageFirst.current = false;
   }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
   const tabBar = (padX) => isAdmin ? (
-    <div style={{ display: "flex", gap: 26, padding: `0 ${padX}px`, borderBottom: `1px solid ${G.surfaceBorder}`, background: G.bg }}>
+    <div className="mh-hscroll" style={{ display: "flex", gap: 26, padding: `0 ${padX}px`, borderBottom: `1px solid ${G.surfaceBorder}`, background: G.bg, overflowX: "auto", whiteSpace: "nowrap" }}>
       {[['about', 'About'], clientHasShows(c) && ['shows', 'Shows'], ['marketing', 'Marketing']].filter(Boolean).map(([k, l]) => (
         <button key={k} onClick={() => setTab(k)}
           style={{ background: "none", border: "none", padding: "13px 2px 11px", fontFamily: ff, fontSize: 13.5, fontWeight: tab === k ? 700 : 500, color: tab === k ? G.text : G.textTertiary, borderBottom: `2px solid ${tab === k ? G.green : 'transparent'}`, marginBottom: -1, cursor: "pointer", transition: "color 0.12s" }}>
@@ -3193,7 +3193,103 @@ const fmtBirthday = (v) => {
 };
 const pxDealNum = (v) => { const n = parseFloat(String(v || '').replace(/[$,\s]/g, '')); return Number.isFinite(n) ? n : 0; };
 
-function ClientDealTab({ a, isMobile, pad, user }) {
+// ── Shared layout parts ──────────────────────────────────────────────────────
+// Staff pages are built from these so every tab reads the same: a strip of
+// equal stat tiles (label over value), panels with one eyebrow header and an
+// action slot, chips for verdicts, an info dot for anything that would
+// otherwise be a footnote, and an inline editor so a card edits its own
+// fields in place.
+const PANEL = { background: G.surface, border: `1px solid ${G.cardBorder}`, boxShadow: G.cardShadow, borderRadius: 14, padding: 20, minWidth: 0 };
+const EYEBROW = { fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.1em", color: G.textTertiary };
+const LINK_BTN = { background: "none", border: "none", color: G.green, cursor: "pointer", fontSize: 12.5, fontWeight: 600, padding: 0, fontFamily: ff };
+const GHOST_BTN = { background: G.surfaceRaised, border: `1px solid ${G.surfaceBorder}`, borderRadius: 8, padding: "6px 12px", fontSize: 12.5, fontWeight: 600, color: G.green, cursor: "pointer", fontFamily: ff };
+
+function Chip({ text, tone = 'neutral' }) {
+  const c = tone === 'good' ? { color: G.green, background: G.greenSubtle }
+    : tone === 'bad' ? { color: G.red, border: `1px solid ${G.red}` }
+    : tone === 'warn' ? { color: G.yellow, border: `1px solid ${G.yellow}` }
+    : { color: G.textSecondary, background: G.surfaceRaised };
+  return <span style={{ display: "inline-block", fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", borderRadius: 6, padding: "3px 7px", whiteSpace: "nowrap", lineHeight: 1.2, ...c }}>{text}</span>;
+}
+function InfoDot({ text }) {
+  return <span title={text} aria-label={text} style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 14, height: 14, borderRadius: 7, border: `1px solid ${G.surfaceBorder}`, color: G.textTertiary, fontSize: 9, fontWeight: 700, cursor: "help", verticalAlign: "middle", marginLeft: 6, fontFamily: ff, letterSpacing: 0 }}>i</span>;
+}
+function Panel({ title, action, info, children, style }) {
+  return (
+    <div style={{ ...PANEL, ...style }}>
+      {(title || action) && (
+        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
+          <div style={EYEBROW}>{title}{info && <InfoDot text={info} />}</div>
+          <div style={{ flex: 1 }} />
+          {action}
+        </div>
+      )}
+      {children}
+    </div>
+  );
+}
+// items: [{ label, value, sub, chip: { text, tone }, bar: 0..1, info, onEdit, body }]
+function StatStrip({ items, isMobile }) {
+  const list = items.filter(Boolean);
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : `repeat(${list.length}, minmax(0, 1fr))`, gap: isMobile ? 12 : 20 }}>
+      {list.map((t, i) => (
+        <div key={i} style={{ ...PANEL, padding: isMobile ? 16 : 20, gridColumn: t.wide && isMobile ? "1/-1" : undefined }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <div style={EYEBROW}>{t.label}{t.info && <InfoDot text={t.info} />}</div>
+            <div style={{ flex: 1 }} />
+            {t.onEdit && <button onClick={t.onEdit} title="Edit" style={{ ...LINK_BTN, color: G.textTertiary, fontSize: 13, lineHeight: 1 }}>✎</button>}
+          </div>
+          <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginTop: 8, flexWrap: "wrap" }}>
+            <div style={{ fontSize: isMobile ? 20 : 24, fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1.05, color: t.value ? G.text : G.textTertiary, fontVariantNumeric: "tabular-nums", minWidth: 0 }}>{t.value || '—'}</div>
+            {t.chip && <Chip text={t.chip.text} tone={t.chip.tone} />}
+          </div>
+          {t.bar != null && <div style={{ height: 3, borderRadius: 2, background: G.surfaceBorder, marginTop: 10, overflow: "hidden" }}><div style={{ width: `${Math.round(Math.max(0, Math.min(1, t.bar)) * 100)}%`, height: "100%", background: G.green }} /></div>}
+          {t.sub && <div style={{ fontSize: 12.5, color: G.textSecondary, marginTop: 6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.sub}</div>}
+          {t.body}
+        </div>
+      ))}
+    </div>
+  );
+}
+// Inline editor for one card. fields: [{ key, label, type: 'text' | 'select',
+// options, placeholder }]. onSave(values) resolves once written; the card
+// closes on success and shows the error in place otherwise.
+function InlineEdit({ fields, initial, onSave, onClose, isMobile }) {
+  const [v, setV] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const save = async () => { setBusy(true); setErr(''); try { await onSave(v); onClose(true); } catch (e) { setErr(e.message || 'Could not save'); setBusy(false); } };
+  return (
+    <div style={{ marginTop: 12, display: "grid", gridTemplateColumns: isMobile ? "1fr" : `repeat(${fields.length}, minmax(0, 1fr))`, gap: 10 }}>
+      {fields.map((f, i) => (
+        <label key={f.key} style={{ display: "block", minWidth: 0 }}>
+          <div style={{ ...EYEBROW, marginBottom: 4 }}>{f.label}</div>
+          {f.type === 'select'
+            ? <select value={v[f.key] ?? ''} onChange={e => setV(x => ({ ...x, [f.key]: e.target.value }))} style={{ ...inputBase, padding: "7px 10px", cursor: "pointer" }}>{f.options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+            : <input value={v[f.key] ?? ''} autoFocus={i === 0} onChange={e => setV(x => ({ ...x, [f.key]: e.target.value }))} placeholder={f.placeholder || ''} onKeyDown={e => { if (e.key === 'Enter') save(); if (e.key === 'Escape') onClose(false); }} style={{ ...inputBase, padding: "7px 10px" }} />}
+        </label>
+      ))}
+      <div style={{ gridColumn: "1/-1", display: "flex", gap: 12, alignItems: "center" }}>
+        <button onClick={save} disabled={busy} style={{ background: G.green, color: "#0a0a0a", border: "none", borderRadius: 8, padding: "7px 14px", fontSize: 12.5, fontWeight: 700, cursor: busy ? "default" : "pointer", opacity: busy ? 0.7 : 1, fontFamily: ff }}>{busy ? 'Saving…' : 'Save'}</button>
+        <button onClick={() => onClose(false)} disabled={busy} style={{ ...LINK_BTN, color: G.textSecondary }}>Cancel</button>
+        {err && <span style={{ fontSize: 12, color: G.red }}>{err}</span>}
+      </div>
+    </div>
+  );
+}
+// Writes a few fields on a sports client record (same request as the Edit
+// form) and returns the updated record for the app to swap in.
+async function saveAthleteFields(a, patch) {
+  const athlete = { ...a, ...patch };
+  const r = await fetch('/api/athletes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ athlete, originalName: a.name, prevLevel: a.level }) });
+  const d = await r.json().catch(() => ({}));
+  if (!d.success) throw new Error(d.error || 'Save failed');
+  return athlete;
+}
+const seasonOptions = () => [-1, 0, 1, 2].map(d => nflSeasonGuess() + d).map(y => ({ value: String(y), label: String(y) }));
+
+function ClientDealTab({ a, isMobile, pad, user, onSaved }) {
   const { px, p, ready } = useClientFitPlayer(a);
   const ctab = useAdminTab('contracts');
   const agMine = useMemo(() => parseAgreements(ctab.data).filter(x => x.player.toLowerCase() === String(a.name || '').toLowerCase()).sort((x, y) => y.year - x.year || x.type.localeCompare(y.type)), [ctab.data, a.name]);
@@ -3201,77 +3297,55 @@ function ClientDealTab({ a, isMobile, pad, user }) {
   const agCur = agMine.filter(x => x.year === agYear);
   const agMax = agCur.reduce((s, x) => s + x.max, 0);
   const [cModal, setCModal] = useState(false);
+  const [edit, setEdit] = useState(false);
+  const [saved, setSaved] = useState(false);
   const agPayouts = agCur.flatMap(x => x.payouts.map(p => ({ ...p, party: x.party }))).sort((x, y) => (x.date || '9999').localeCompare(y.date || '9999'));
   const agPaid = agPayouts.filter(p => p.paid).reduce((s, p) => s + p.amount, 0);
   const agNext = agPayouts.find(p => !p.paid && p.date);
   const hs = a.level === 'High School';
   const deal = agCur.length ? agCur.reduce((s, x) => s + x.guaranteed, 0) : pxDealNum(a.contractYearly);
+  const season = parseInt(a.contractSeason, 10) || nflSeasonGuess();
   const role = p ? pxCurrentRole(p) : '';
   const value = p && px ? (hs ? pxValue(px, p, null, 'recruit') : p.team ? pxValue(px, p, p.team, role) : null) : null;
-  const card = { background: G.surface, border: `1px solid ${G.cardBorder}`, boxShadow: G.cardShadow, borderRadius: 14, padding: 20, minWidth: 0 };
-  const eyebrow = { fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.1em", color: G.textTertiary };
-  let verdict = null;
-  if (deal && value) {
-    const pct = Math.round(((deal - value.mid) / value.mid) * 100);
-    const where = deal < value.lo ? ['below', G.red] : deal > value.hi ? ['above', G.green] : ['within', G.text];
-    verdict = <span>Current deal is <b style={{ color: where[1] }}>{where[0]}</b> the estimated range ({pct > 0 ? '+' : ''}{pct}% vs the midpoint){where[0] === 'below' ? ' — room to renegotiate if his role holds.' : '.'}</span>;
-  }
-  if (!ready) return <TabSkeleton pad={pad} isMobile={isMobile} blocks={[[124, 124], 280]} />;
+  // Verdict as a chip, never a sentence.
+  const verdict = deal && value ? (deal < value.lo ? { text: 'Below range', tone: 'bad' } : deal > value.hi ? { text: 'Above range', tone: 'good' } : { text: 'In range', tone: 'neutral' }) : null;
+  if (!ready) return <TabSkeleton pad={pad} isMobile={isMobile} blocks={[[124, 124, 124, 124], 280]} />;
+  const canEditManual = !agCur.length && !!onSaved;
+  const tiles = [
+    {
+      label: 'Current deal',
+      value: deal ? (agCur.length ? usd(deal) : `${pxMoney(deal)} / yr`) : '',
+      sub: agCur.length ? `${agYear} · ${[...new Set(agCur.map(x => x.type))].join(' + ')}${agMax > deal ? ` · up to ${usd(agMax)}` : ''}` : deal ? `${season} season` : '',
+      chip: saved ? { text: 'Saved', tone: 'good' } : undefined,
+      onEdit: canEditManual && !edit ? () => setEdit(true) : undefined,
+      wide: edit,
+      body: edit && (
+        <InlineEdit isMobile={isMobile}
+          fields={[{ key: 'contractYearly', label: '$ / year', placeholder: '450000' }, { key: 'contractSeason', label: 'Season', type: 'select', options: seasonOptions() }]}
+          initial={{ contractYearly: a.contractYearly || '', contractSeason: String(a.contractSeason || nflSeasonGuess()) }}
+          onSave={async (v) => { const u = await saveAthleteFields(a, { contractYearly: String(v.contractYearly || '').trim(), contractSeason: v.contractSeason }); onSaved(u); setSaved(true); setTimeout(() => setSaved(false), 2500); }}
+          onClose={() => setEdit(false)} />
+      ),
+    },
+    { label: hs ? 'Est. freshman value' : 'Est. market value', value: value ? pxMoneyRange(value) : '', chip: verdict, info: PX_METHOD_NOTE },
+    agCur.length > 0 && { label: 'Paid so far', value: usd(agPaid), bar: deal ? agPaid / deal : 0, sub: deal ? `${Math.round(agPaid / deal * 100)}% of ${usd(deal)}` : '' },
+    agCur.length > 0 && { label: 'Next payout', value: agNext ? usd(agNext.amount) : '', sub: agNext ? `${fmtDay(agNext.date)} · ${agNext.party}` : '' },
+  ];
+  const years = [...new Set(agMine.map(x => x.year))];
   return (
     <div style={{ padding: `24px ${pad}px 32px`, display: "flex", flexDirection: "column", gap: 20, background: G.bg, ...REVEAL }}>
-      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 1fr) minmax(0, 1fr)", gap: 20 }}>
-        <div style={card}>
-          <div style={eyebrow}>Current deal</div>
-          <div style={{ fontSize: 28, fontWeight: 800, letterSpacing: "-0.03em", color: G.text, marginTop: 8, lineHeight: 1.05, fontVariantNumeric: "tabular-nums" }}>{deal ? (agCur.length ? usd(deal) : `${pxMoney(deal)} / yr`) : '—'}</div>
-          <div style={{ fontSize: 12.5, color: G.textSecondary, marginTop: 8 }}>{agCur.length ? `${agYear} · ${[...new Set(agCur.map(x => x.type))].join(' + ')}${agMax > deal ? ` · up to ${usd(agMax)} with incentives` : ''}` : deal ? 'From the client record (edit it on their profile).' : 'No contract on file yet — upload one below.'}</div>
-        </div>
-        <div style={card}>
-          <div style={eyebrow}>{hs ? 'Est. freshman value' : `Est. market at ${p && p.team ? p.team : 'current school'}`}</div>
-          <div style={{ fontSize: 28, fontWeight: 800, letterSpacing: "-0.03em", color: G.text, marginTop: 8, lineHeight: 1.05, fontVariantNumeric: "tabular-nums" }}>{value ? pxMoneyRange(value) : '—'}</div>
-          <div style={{ fontSize: 12.5, color: G.textSecondary, marginTop: 8 }}>{value ? (verdict || `${PX_ROLE_LABEL[value.role].replace(/^\w/, c => c.toUpperCase())} · ${value.conf} confidence.`) : px ? 'Not enough on file to estimate.' : 'Player database unavailable right now.'}</div>
-        </div>
-      </div>
-      {agCur.length > 0 && (
-        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(3, minmax(0, 1fr))", gap: 20, marginTop: -4 }}>
-          <div style={card}>
-            <div style={eyebrow}>Next payout</div>
-            <div style={{ fontSize: 24, fontWeight: 800, letterSpacing: "-0.03em", color: G.text, marginTop: 8, lineHeight: 1.05, fontVariantNumeric: "tabular-nums" }}>{agNext ? usd(agNext.amount) : '—'}</div>
-            <div style={{ fontSize: 12.5, color: G.textSecondary, marginTop: 8 }}>{agNext ? `${fmtDay(agNext.date)} · ${agNext.party}` : 'Nothing scheduled.'}</div>
-          </div>
-          <div style={card}>
-            <div style={eyebrow}>Paid so far</div>
-            <div style={{ fontSize: 24, fontWeight: 800, letterSpacing: "-0.03em", color: G.text, marginTop: 8, lineHeight: 1.05, fontVariantNumeric: "tabular-nums" }}>{usd(agPaid)}</div>
-            <div style={{ height: 4, borderRadius: 2, background: G.surfaceBorder, marginTop: 10, overflow: "hidden" }}><div style={{ width: `${deal ? Math.min(100, Math.round(agPaid / deal * 100)) : 0}%`, height: "100%", background: G.green }} /></div>
-            <div style={{ fontSize: 12.5, color: G.textSecondary, marginTop: 6 }}>{deal ? `${Math.round(agPaid / deal * 100)}% of ${usd(deal)}` : ''}</div>
-          </div>
-          {!isMobile && (
-            <div style={card}>
-              <div style={eyebrow}>Incentives</div>
-              <div style={{ fontSize: 24, fontWeight: 800, letterSpacing: "-0.03em", color: G.text, marginTop: 8, lineHeight: 1.05, fontVariantNumeric: "tabular-nums" }}>{agMax > deal ? usd(agMax - deal) : '—'}</div>
-              <div style={{ fontSize: 12.5, color: G.textSecondary, marginTop: 8 }}>{agMax > deal ? agCur.flatMap(x => x.incentives).map(i => i.label).join(' · ') : 'None in these agreements.'}</div>
-            </div>
-          )}
-        </div>
-      )}
-      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 3fr) minmax(0, 2fr)", gap: 20, alignItems: "start" }}>
-        <div style={card}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <div style={eyebrow}>Contracts</div>
-            <div style={{ flex: 1 }} />
-            <button onClick={() => setCModal(true)} style={{ background: G.surfaceRaised, border: `1px solid ${G.surfaceBorder}`, borderRadius: 8, padding: "6px 12px", fontSize: 12.5, fontWeight: 600, color: G.green, cursor: "pointer", fontFamily: ff }}>+ Add contract</button>
-          </div>
-          {agMine.length === 0 ? <div style={{ fontSize: 13, color: G.textTertiary, marginTop: 10 }}>No agreements uploaded yet.</div>
-            : [...new Set(agMine.map(x => x.year))].map(y => (
-              <div key={y} style={{ marginTop: 14 }}>
-                <div style={{ ...eyebrow, color: G.textSecondary, marginBottom: 8 }}>{y} · {usd(agMine.filter(x => x.year === y).reduce((s, x) => s + x.guaranteed, 0))} guaranteed</div>
+      <StatStrip items={tiles} isMobile={isMobile} />
+      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 2fr) minmax(0, 1fr)", gap: 20, alignItems: "start" }}>
+        <Panel title="Agreements" action={<button onClick={() => setCModal(true)} style={GHOST_BTN}>+ Add</button>}>
+          {agMine.length === 0 ? <div style={{ fontSize: 13, color: G.textTertiary }}>None yet.</div>
+            : years.map((y, i) => (
+              <div key={y} style={{ marginTop: i ? 16 : 0 }}>
+                {years.length > 1 && <div style={{ ...EYEBROW, color: G.textSecondary, marginBottom: 8 }}>{y} · {usd(agMine.filter(x => x.year === y).reduce((s, x) => s + x.guaranteed, 0))}</div>}
                 <AgreementList items={agMine.filter(x => x.year === y)} onChanged={() => ctab.reload()} isMobile={isMobile} />
               </div>
             ))}
-        </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 20, minWidth: 0 }}>
-          {p && px && <PxValueCard p={p} data={px} isMobile={isMobile} fitsOnly />}
-          {BOX_DOCS_ENABLED && <DocsModule person={a.name} kind="sports" />}
-        </div>
+        </Panel>
+        {p && px && <PxValueCard p={p} data={px} isMobile={isMobile} fitsOnly />}
       </div>
       {cModal && <ContractModal athletes={[]} athlete={a} user={user} isMobile={isMobile} onClose={() => setCModal(false)} onSaved={() => ctab.reload()} />}
     </div>
@@ -3857,7 +3931,7 @@ function profileTabFor(from, a, canContracts = true, limited = false) {
   return want && has(want) ? want : 'overview';
 }
 
-function SportsDetail({ athlete: a, isMobile, hideContact, companyView, user, fromPage, canContracts = true, limited = false }) {
+function SportsDetail({ athlete: a, isMobile, hideContact, companyView, user, fromPage, canContracts = true, limited = false, onSaved }) {
   const [bioExp, setBioExp] = useState(false);
   // Staff profile tabs; opens on the one that matches where you came from.
   const [page, setPage] = useState(() => (companyView ? profileTabFor(fromPage, a, canContracts && !limited, limited) : 'overview'));
@@ -3970,7 +4044,7 @@ function SportsDetail({ athlete: a, isMobile, hideContact, companyView, user, fr
         {/* Page tabs (staff only): Overview | Marketing | Stats. Stats needs
             an ESPN link; Marketing shows for everyone. */}
         {companyView && (
-          <div style={{ display: "flex", gap: 24, padding: `0 ${pad}px`, borderBottom: `1px solid ${G.surfaceBorder}`, background: G.bg }}>
+          <div className="mh-hscroll" style={{ display: "flex", gap: 24, padding: `0 ${pad}px`, borderBottom: `1px solid ${G.surfaceBorder}`, background: G.bg, overflowX: "auto", whiteSpace: "nowrap" }}>
             {(a.level === 'NFL'
               ? [['overview', 'Overview'], canContracts && !limited && ['deal', 'Deal'], ['marketing', 'Marketing'], a.espnId && ['stats', 'Stats']].filter(Boolean)
               : [['overview', 'Overview'], a.level === 'High School' ? ['recruiting', 'Recruiting'] : a.espnId && ['stats', 'Performance'], !limited && ['teamfit', 'Team Fit'], canContracts && !limited && ['deal', 'Deal'], ['marketing', 'Marketing']].filter(Boolean)
@@ -3994,7 +4068,7 @@ function SportsDetail({ athlete: a, isMobile, hideContact, companyView, user, fr
         ) : companyView && !limited && a.level !== 'NFL' && page === 'teamfit' ? (
           <ClientTeamFitTab a={a} isMobile={isMobile} pad={pad} user={user} />
         ) : companyView && canContracts && !limited && page === 'deal' ? (
-          a.level === 'NFL' ? <NflDealTab a={a} isMobile={isMobile} pad={pad} user={user} /> : <ClientDealTab a={a} isMobile={isMobile} pad={pad} user={user} />
+          a.level === 'NFL' ? <NflDealTab a={a} isMobile={isMobile} pad={pad} user={user} /> : <ClientDealTab a={a} isMobile={isMobile} pad={pad} user={user} onSaved={onSaved} />
         ) : (
         <div style={{ padding: `24px ${pad}px`, display: "flex", flexDirection: "column", gap: 20, background: G.bg }}>
           {a.bio && !companyView && (
@@ -4021,7 +4095,7 @@ function SportsDetail({ athlete: a, isMobile, hideContact, companyView, user, fr
               </div>
             );
           })()}
-          {companyView && (a.level === 'NFL' ? <SocialContractModules athlete={a} isMobile={isMobile} only={canContracts ? undefined : ['social', 'market', 'docs']} /> : <SocialContractModules athlete={a} isMobile={isMobile} only={canContracts && !limited ? ['social', 'contract', 'market'] : ['social', 'market']} />)}
+          {companyView && (a.level === 'NFL' ? <SocialContractModules athlete={a} isMobile={isMobile} only={canContracts ? undefined : ['social', 'market', 'docs']} /> : <SocialContractModules athlete={a} isMobile={isMobile} only={canContracts && !limited ? ['social', 'contract', 'market', 'docs'] : ['social', 'market', 'docs']} />)}
           {(() => {
             // Chip modules live on the Marketing tab for staff; the public
             // one-pager keeps its partner-visible pair here.
@@ -9463,6 +9537,7 @@ function pxHeadCell(sort, setSort, col, text, right, firstDir = 'desc') {
 
 // Estimated market value card (player pages, client Stats / Recruiting tabs).
 // Staff-only surfaces — never on public or partner pages.
+const PX_METHOD_NOTE = 'Estimated from The Athletic roster budgets, Opendorse position splits and ESPN position prices. A negotiating reference, not a known salary.';
 function PxValueCard({ p, data, isMobile, fitsOnly }) {
   const fit = useMemo(() => (p && data && data.teamInfo ? pxFitRank(data, p, PX_FIT_DEFAULT) : null), [p, data]);
   if (!p || !data || !data.teamInfo) return null;
@@ -9473,49 +9548,40 @@ function PxValueCard({ p, data, isMobile, fitsOnly }) {
   const bud = !p.isHs && PX_BUDGETS[p.team];
   if (fitsOnly) {
     return (
-      <div style={card}>
-        <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-          <div style={{ fontSize: 15, fontWeight: 800, color: G.text }}>Other good fits — estimated value</div>
-          <span style={{ fontSize: 11.5, color: G.textTertiary }}>Highest-paying schools rated Good fit or better</span>
-        </div>
-        {top.length === 0 ? <div style={{ fontSize: 13, color: G.textTertiary, marginTop: 12 }}>No other Good-fit schools to price yet.</div> : (
-          <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(2, minmax(0, 1fr))", gap: "0 24px", marginTop: 8 }}>
-            {top.map(t => (
-              <div key={t.name} onClick={() => openTeamPage(t.name)}
-                onMouseEnter={e => { e.currentTarget.style.background = G.surfaceRaised; }} onMouseLeave={e => { e.currentTarget.style.background = "transparent"; }}
-                style={{ display: "flex", alignItems: "center", gap: 12, padding: "8px 8px", margin: "4px -8px 0", borderRadius: 8, cursor: "pointer" }}>
-                {t.logo ? <TeamLogo url={t.logo} size={24} /> : <span style={{ width: 24 }} />}
-                <span style={{ flex: 1, minWidth: 0 }}>
-                  <span style={{ display: "block", fontSize: 13, fontWeight: 700, color: G.text }}>{t.name}</span>
-                  <span style={{ display: "block", fontSize: 11.5, color: G.textTertiary }}>{pxFitTier(t.fit)[0]} · {PX_ROLE_LABEL[t.value.role]}</span>
-                </span>
-                <span style={{ fontSize: 13, fontWeight: 700, color: G.text, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{pxMoneyRange(t.value)}</span>
-              </div>
-            ))}
+      <Panel title="Other good fits" info={PX_METHOD_NOTE}>
+        {top.length === 0 ? <div style={{ fontSize: 13, color: G.textTertiary }}>None priced yet.</div> : top.map(t => (
+          <div key={t.name} onClick={() => openTeamPage(t.name)}
+            onMouseEnter={e => { e.currentTarget.style.background = G.surfaceRaised; }} onMouseLeave={e => { e.currentTarget.style.background = "transparent"; }}
+            style={{ display: "flex", alignItems: "center", gap: 12, padding: "8px 8px", margin: "0 -8px", borderRadius: 8, cursor: "pointer" }}>
+            {t.logo ? <TeamLogo url={t.logo} size={24} /> : <span style={{ width: 24 }} />}
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span style={{ display: "block", fontSize: 13, fontWeight: 700, color: G.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.name}</span>
+              <span style={{ display: "block", fontSize: 11.5, color: G.textTertiary }}>{pxFitTier(t.fit)[0]} · {PX_ROLE_LABEL[t.value.role]}</span>
+            </span>
+            <span style={{ fontSize: 13, fontWeight: 700, color: G.text, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{pxMoneyRange(t.value)}</span>
           </div>
-        )}
-        <div style={{ fontSize: 11.5, color: G.textTertiary, marginTop: 16, lineHeight: 1.5 }}>Triangulated from The Athletic’s 2026 roster budgets, Opendorse’s position splits and pay by role, and ESPN’s 2026 position prices — a negotiating reference, not a known salary.</div>
-      </div>
+        ))}
+      </Panel>
     );
   }
   return (
     <div style={card}>
       <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-        <div style={{ fontSize: 15, fontWeight: 800, color: G.text }}>Estimated market value</div>
-        <span style={{ fontSize: 11.5, color: G.textTertiary }}>Internal reference · {here.conf} confidence</span>
+        <div style={{ fontSize: 15, fontWeight: 800, color: G.text }}>Estimated market value<InfoDot text={PX_METHOD_NOTE} /></div>
+        <span style={{ fontSize: 11.5, color: G.textTertiary }}>{here.conf} confidence</span>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 1fr) minmax(0, 1.4fr)", gap: 24, marginTop: 16 }}>
         <div>
           <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.1em", color: G.textTertiary }}>{p.isHs ? 'Typical P4 freshman offer' : `At ${p.team}`}</div>
           <div style={{ fontSize: 28, fontWeight: 800, letterSpacing: "-0.03em", color: G.text, marginTop: 8, fontVariantNumeric: "tabular-nums", lineHeight: 1.05 }}>{pxMoneyRange(here)}</div>
           <div style={{ fontSize: 12.5, color: G.textSecondary, marginTop: 8 }}>
-            {p.isHs ? `Based on ${[p.stars ? `${p.stars}★` : '', p.natRank ? `#${p.natRank} national` : ''].filter(Boolean).join(', ') || 'their recruiting profile'} at an average P4 budget.`
-              : `${PX_ROLE_LABEL[here.role].replace(/^\w/, c => c.toUpperCase())}${p.prodPct ? `, ${pxOrd(p.prodPct)} percentile production` : ''}${bud ? ` · ${p.team} budget $${bud[0]}–${bud[1]}M` : ''}.`}
+            {p.isHs ? [p.stars && `${p.stars}★`, p.natRank && `#${p.natRank} national`, 'avg P4 budget'].filter(Boolean).join(' · ')
+              : [PX_ROLE_LABEL[here.role].replace(/^\w/, c => c.toUpperCase()), p.prodPct && `${pxOrd(p.prodPct)} pct production`, bud && `${p.team} budget $${bud[0]}–${bud[1]}M`].filter(Boolean).join(' · ')}
           </div>
         </div>
         <div>
           <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.1em", color: G.textTertiary }}>Best-paying good fits</div>
-          {top.length === 0 ? <div style={{ fontSize: 13, color: G.textTertiary, marginTop: 8 }}>No Good-fit schools to price yet.</div> : top.map(t => (
+          {top.length === 0 ? <div style={{ fontSize: 13, color: G.textTertiary, marginTop: 8 }}>None priced yet.</div> : top.map(t => (
             <div key={t.name} onClick={() => openTeamPage(t.name)}
               onMouseEnter={e => { e.currentTarget.style.background = G.surfaceRaised; }} onMouseLeave={e => { e.currentTarget.style.background = "transparent"; }}
               style={{ display: "flex", alignItems: "center", gap: 12, padding: "8px 8px", margin: "4px -8px 0", borderRadius: 8, cursor: "pointer" }}>
@@ -9529,7 +9595,6 @@ function PxValueCard({ p, data, isMobile, fitsOnly }) {
           ))}
         </div>
       </div>
-      <div style={{ fontSize: 11.5, color: G.textTertiary, marginTop: 16, lineHeight: 1.5 }}>Triangulated from The Athletic’s 2026 roster budgets, Opendorse’s position splits and pay by role, and ESPN’s 2026 position prices — a negotiating reference, not a known salary. Elite outliers can go well above the range; Group of 5 and FCS estimates rest on much thinner data.</div>
     </div>
   );
 }
@@ -13324,7 +13389,6 @@ function NflDealTab({ a, isMobile, pad, user }) {
               )}
             </div>
           )}
-          {BOX_DOCS_ENABLED && <DocsModule person={a.name} kind="sports" />}
         </div>
       </div>
     </div>
@@ -13585,6 +13649,7 @@ function ContractModal({ athletes, athlete, user, isMobile, onClose, onSaved }) 
 function AgreementList({ items, onChanged, canEdit = true, isMobile }) {
   const [preview, setPreview] = useState(null);
   const [busyRow, setBusyRow] = useState(0);
+  const [open, setOpen] = useState({});
   const togglePaid = async (x, i) => {
     if (!canEdit || busyRow) return;
     setBusyRow(x.row);
@@ -13597,36 +13662,43 @@ function AgreementList({ items, onChanged, canEdit = true, isMobile }) {
   };
   const remove = async (x) => {
     if (!canEdit || busyRow) return;
-    if (!window.confirm(`Remove the ${x.party} ${x.type} agreement for ${x.player}? The PDF stays in Box.`)) return;
+    if (!window.confirm(`Remove the ${x.party} ${x.type} agreement for ${x.player}? The file stays in Box.`)) return;
     setBusyRow(x.row);
     try { await postTab({ action: 'tab-delete', tab: 'contracts', row: x.row }); onChanged && onChanged(); }
     catch (e) { window.alert(e.message); }
     setBusyRow(0);
   };
-  const link = { background: "none", border: "none", color: G.green, cursor: "pointer", fontSize: 12, fontWeight: 600, padding: 0, fontFamily: ff };
-  // Long schedules start folded; the header line already says what's next.
-  const [openSched, setOpenSched] = useState({});
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       {items.map(x => {
-        const paid = x.payouts.filter(p => p.paid).reduce((s, p) => s + p.amount, 0);
+        const total = x.payouts.reduce((t, p) => t + p.amount, 0);
+        const paid = x.payouts.filter(p => p.paid).reduce((t, p) => t + p.amount, 0);
         const next = x.payouts.find(p => !p.paid && p.date);
-        const folded = x.payouts.length > 4 && !openSched[x.row];
+        const isOpen = !!open[x.row];
+        const hasMore = x.payouts.length > 0 || x.incentives.length > 0 || !!x.notes || !!x.createdBy;
         return (
           <div key={x.row} style={{ background: G.surfaceRaised, border: `1px solid ${G.surfaceBorder}`, borderRadius: 12, padding: 14, opacity: busyRow === x.row ? 0.6 : 1 }}>
-            <div style={{ display: "flex", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>{typeChip(x.type)}<span style={{ fontSize: 15, fontWeight: 700, color: G.text }}>{x.party || '—'}</span></div>
-                <div style={{ fontSize: 11.5, color: G.textTertiary, marginTop: 4 }}>
-                  {[termText(x), next ? `Next ${fmtDay(next.date, { month: 'short', day: 'numeric' })} · ${usd(next.amount)}` : (x.payouts.length && paid >= x.guaranteed ? 'Fully paid' : '')].filter(Boolean).join('  ·  ')}
+                <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>{typeChip(x.type)}<span style={{ fontSize: 15, fontWeight: 700, color: G.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{x.party || '—'}</span></div>
+                <div style={{ fontSize: 11.5, color: G.textTertiary, marginTop: 4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {[termText(x), next && `Next ${fmtDay(next.date, { month: 'short', day: 'numeric' })} · ${usd(next.amount)}`, !next && total > 0 && paid >= total && 'Paid in full'].filter(Boolean).join('  ·  ')}
                 </div>
               </div>
-              <div style={{ textAlign: "right" }}>
+              <div style={{ textAlign: "right", flexShrink: 0 }}>
                 <div style={{ fontSize: 18, fontWeight: 800, color: G.text, letterSpacing: "-0.02em", fontVariantNumeric: "tabular-nums" }}>{usd(x.guaranteed)}</div>
                 {x.max > x.guaranteed && <div style={{ fontSize: 11.5, color: G.textTertiary, fontVariantNumeric: "tabular-nums" }}>up to {usd(x.max)}</div>}
               </div>
             </div>
-            {x.payouts.length > 0 && !folded && (
+            {total > 0 && <div style={{ height: 3, borderRadius: 2, background: G.surfaceBorder, marginTop: 12, overflow: "hidden" }}><div style={{ width: `${Math.min(100, Math.round(paid / total * 100))}%`, height: "100%", background: G.green }} /></div>}
+            <div style={{ display: "flex", gap: 14, marginTop: 10, alignItems: "center", fontSize: 12.5 }}>
+              {hasMore && <button onClick={() => setOpen(o => ({ ...o, [x.row]: !isOpen }))} style={LINK_BTN}>{isOpen ? 'Hide' : x.payouts.length ? `${x.payouts.length} payouts` : 'Details'}</button>}
+              {x.fileId && <button onClick={() => setPreview({ id: x.fileId, name: x.fileName || 'Contract' })} style={LINK_BTN}>Open file</button>}
+              {total > 0 && <span style={{ color: G.textTertiary, fontVariantNumeric: "tabular-nums" }}>{usd(paid)} of {usd(total)} paid</span>}
+              <div style={{ flex: 1 }} />
+              {canEdit && isOpen && <button onClick={() => remove(x)} style={{ ...LINK_BTN, color: G.textTertiary }}>Remove</button>}
+            </div>
+            {isOpen && (
               <div style={{ marginTop: 10, borderTop: `1px solid ${G.surfaceBorder}` }}>
                 {x.payouts.map((p, i) => (
                   <div key={i} style={{ display: "grid", gridTemplateColumns: isMobile ? "18px 1fr auto" : "18px 110px 1fr auto", gap: 10, alignItems: "center", padding: "6px 0", borderBottom: `1px solid ${G.surfaceBorder}`, fontSize: 13 }}>
@@ -13636,27 +13708,20 @@ function AgreementList({ items, onChanged, canEdit = true, isMobile }) {
                     <span style={{ fontWeight: 600, color: p.paid ? G.textTertiary : G.text, textDecoration: p.paid ? "line-through" : "none", fontVariantNumeric: "tabular-nums" }}>{usd(p.amount)}</span>
                   </div>
                 ))}
-              </div>
-            )}
-            {x.incentives.length > 0 && (
-              <div style={{ marginTop: 10 }}>
-                {cLabel('Incentives')}
-                {x.incentives.map((p, i) => (
-                  <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 13, padding: "3px 0" }}>
-                    <span style={{ color: G.textSecondary }}>{p.label}</span><span style={{ fontWeight: 600, color: G.text, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{usd(p.amount)}</span>
+                {x.incentives.length > 0 && (
+                  <div style={{ marginTop: 10 }}>
+                    {cLabel('Incentives')}
+                    {x.incentives.map((p, i) => (
+                      <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 13, padding: "3px 0" }}>
+                        <span style={{ color: G.textSecondary }}>{p.label}</span><span style={{ fontWeight: 600, color: G.text, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{usd(p.amount)}</span>
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
+                {x.notes && <div style={{ fontSize: 12.5, color: G.textSecondary, marginTop: 10, lineHeight: 1.5 }}>{x.notes}</div>}
+                {x.createdBy && <div style={{ fontSize: 11.5, color: G.textTertiary, marginTop: 10 }}>Added by {x.createdBy}{x.createdAt ? ` · ${fmtDay(x.createdAt)}` : ''}</div>}
               </div>
             )}
-            {x.notes && <div style={{ fontSize: 12.5, color: G.textSecondary, marginTop: 10 }}>{x.notes}</div>}
-            <div style={{ display: "flex", gap: 14, marginTop: 10, alignItems: "center" }}>
-              {x.payouts.length > 4 && <button onClick={() => setOpenSched(o => ({ ...o, [x.row]: !o[x.row] }))} style={link}>{folded ? `Show ${x.payouts.length} payouts` : 'Hide payouts'}</button>}
-              {x.fileId && <button onClick={() => setPreview({ id: x.fileId, name: x.fileName || 'Contract' })} style={link}>Open file</button>}
-              {x.payouts.length > 0 && <span style={{ fontSize: 11.5, color: G.textTertiary, fontVariantNumeric: "tabular-nums" }}>{usd(paid)} of {usd(x.payouts.reduce((t, p) => t + p.amount, 0))} paid</span>}
-              {!isMobile && x.createdBy && <span style={{ fontSize: 11.5, color: G.textTertiary }}>Added by {x.createdBy}{x.createdAt ? ` · ${fmtDay(x.createdAt)}` : ''}</span>}
-              <div style={{ flex: 1 }} />
-              {canEdit && <button onClick={() => remove(x)} style={{ ...link, color: G.textTertiary }}>Remove</button>}
-            </div>
           </div>
         );
       })}
@@ -13843,13 +13908,6 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
   const filterActive = agent !== 'All' || side !== 'All' || team !== 'All';
   const filterLabel = [agent !== 'All' ? agent : null, posValue !== 'All' ? posValue : null, team !== 'All' ? team : null].filter(Boolean).join(', ') || 'All';
   const card = { background: G.surface, border: `1px solid ${G.cardBorder}`, boxShadow: G.cardShadow, borderRadius: 14, padding: 16 };
-  const statLabel = { fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.1em", color: G.green, marginTop: 7 };
-  const stat = (value, label) => (
-    <div style={{ ...card, transition: `box-shadow 0.18s ${G.ease}` }} onMouseEnter={e => { e.currentTarget.style.boxShadow = G.cardShadowHover; }} onMouseLeave={e => { e.currentTarget.style.boxShadow = G.cardShadow; }}>
-      <div style={{ fontSize: 24, fontWeight: 700, color: G.text, letterSpacing: "-0.03em", lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>{value}</div>
-      <div style={statLabel}>{label}</div>
-    </div>
-  );
   const pill = (on, label, onClick) => (
     <button key={label} onClick={onClick} style={{ background: on ? G.text : "transparent", color: on ? G.bg : G.textSecondary, border: `1px solid ${on ? G.text : G.surfaceBorder}`, borderRadius: 20, padding: "6px 14px", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: ff }}>{label}</button>
   );
@@ -13867,16 +13925,16 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
           {isMobile ? '+ Contract' : 'Upload contract'}
         </button>
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(3, 1fr)", gap: 10, marginBottom: 16 }}>
-        {mode === 'payouts' ? (<>
-          {stat(owedAll ? fmt(owedAll) : '—', 'Still owed')}
-          {stat(receivedAll ? fmt(receivedAll) : '—', 'Received')}
-          {!isMobile && stat(nextDate ? `${fmtDay(nextDate, { month: 'short', day: 'numeric' })} · ${fmt(nextAmt)}` : '—', 'Next payout')}
-        </>) : (<>
-          {stat(sum ? fmt(sum) : '—', 'Total / year')}
-          {stat(sumMax && sumMax !== sum ? fmt(sumMax) : list.length, sumMax && sumMax !== sum ? 'Max' : 'Deals')}
-          {!isMobile && stat(list.length ? fmt(sum / list.length) : '—', 'Average / year')}
-        </>)}
+      <div style={{ marginBottom: 16 }}>
+        <StatStrip isMobile={isMobile} items={mode === 'payouts' ? [
+          { label: 'Still owed', value: owedAll ? fmt(owedAll) : '' },
+          { label: 'Received', value: receivedAll ? fmt(receivedAll) : '' },
+          { label: 'Next payout', value: nextAmt ? fmt(nextAmt) : '', sub: nextDate ? fmtDay(nextDate) : '', wide: true },
+        ] : [
+          { label: 'Total / year', value: sum ? fmt(sum) : '' },
+          { label: sumMax && sumMax !== sum ? 'Max' : 'Deals', value: sumMax && sumMax !== sum ? fmt(sumMax) : String(list.length) },
+          { label: 'Average / year', value: list.length ? fmt(sum / list.length) : '', wide: true },
+        ]} />
       </div>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 14 }}>
         {pill(mode === 'contracts', 'Contracts', () => setMode('contracts'))}
@@ -13913,8 +13971,20 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
                     const td = { padding: "10px 16px", fontSize: 13, color: r.paid ? G.textTertiary : G.textSecondary, borderBottom: i < payList.length - 1 ? `1px solid ${G.surfaceBorder}` : "none", whiteSpace: "nowrap", verticalAlign: "middle" };
                     const past = !r.paid && r.date && r.date < today;
                     const dateText = r.date ? fmtDay(r.date) : 'On signing';
-                    return (
-                      <tr key={r.key} style={{ background: i % 2 ? G.surfaceRaised : "transparent", opacity: r.busy ? 0.6 : 1 }}>
+                    // Month headers with the month's total, so the list reads in chunks.
+                    const month = r.date ? r.date.slice(0, 7) : 'signing';
+                    const newMonth = i === 0 || (payList[i - 1].date ? payList[i - 1].date.slice(0, 7) : 'signing') !== month;
+                    const monthTotal = newMonth ? payList.filter(x => (x.date ? x.date.slice(0, 7) : 'signing') === month).reduce((t, x) => t + x.amount, 0) : 0;
+                    return (<React.Fragment key={r.key}>
+                      {newMonth && (
+                        <tr><td colSpan={isMobile ? 3 : 6} style={{ padding: "12px 16px 6px", borderBottom: `1px solid ${G.surfaceBorder}`, background: G.surface }}>
+                          <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
+                            <span style={EYEBROW}>{month === 'signing' ? 'On signing' : new Date(`${month}-01T12:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</span>
+                            <span style={{ fontSize: 11.5, color: G.textTertiary, fontVariantNumeric: "tabular-nums" }}>{usd(monthTotal)}</span>
+                          </div>
+                        </td></tr>
+                      )}
+                      <tr style={{ background: i % 2 ? G.surfaceRaised : "transparent", opacity: r.busy ? 0.6 : 1 }}>
                         <td style={{ ...td, width: 20 }}>
                           {r.canToggle ? <input type="checkbox" checked={r.paid} onChange={r.toggle} style={{ margin: 0, cursor: "pointer", accentColor: G.green }} />
                             : <span title={r.paid ? 'Paid' : r.state === 'pending' ? 'Roster locked · pays Friday' : 'Ahead'} style={{ display: "inline-block", width: 13, height: 13, borderRadius: 3, border: `1px solid ${r.paid ? G.green : G.surfaceBorder}`, background: r.paid ? G.greenSubtle : "transparent", verticalAlign: "middle" }} />}
@@ -13931,7 +14001,7 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
                         </>)}
                         <td style={{ ...td, ...mNum, fontWeight: 700, color: r.paid ? G.textTertiary : G.text, textDecoration: r.paid ? "line-through" : "none" }}>{usd(r.amount)}</td>
                       </tr>
-                    );
+                    </React.Fragment>);
                   })}
                 </tbody>
               </table>
@@ -13984,10 +14054,10 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
                                   <b style={{ color: G.text }}>{usd(d.yearly)}</b> guaranteed{d.max > d.yearly ? <> · up to <b style={{ color: G.text }}>{usd(d.max)}</b> with incentives</> : ''} · {year}
                                 </div>
                               ) : d.manual ? (
-                                <div style={{ fontSize: 13, color: G.textSecondary }}>Yearly amount entered on the profile. Upload the signed agreement to track payouts.</div>
+                                <div style={{ fontSize: 13, color: G.textSecondary }}><b style={{ color: G.text }}>{usd(d.yearly)}</b> / yr · {manualSeason(a)} · entered on profile</div>
                               ) : (
                                 <div style={{ fontSize: 13, color: G.textSecondary }}>
-                                  {[a.contractYears && `${a.contractYears} years`, moneyNum(a.contractTotal) && `${fmt(moneyNum(a.contractTotal))} total`, moneyNum(a.contractGuaranteed) && `${fmt(moneyNum(a.contractGuaranteed))} guaranteed`].filter(Boolean).join(' · ') || 'Terms from Spotrac.'}
+                                  {[a.contractYears && `${a.contractYears} years`, moneyNum(a.contractTotal) && `${fmt(moneyNum(a.contractTotal))} total`, moneyNum(a.contractGuaranteed) && `${fmt(moneyNum(a.contractGuaranteed))} guaranteed`].filter(Boolean).join(' · ') || 'Spotrac terms'}
                                   {' '}<a href={a.contractUrl || `https://www.spotrac.com/search?q=${encodeURIComponent(a.name)}`} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} style={{ color: G.green, fontWeight: 600, textDecoration: "none" }}>Spotrac</a>
                                 </div>
                               )}
@@ -13999,7 +14069,7 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
                             {d.levelFilter === 'NFL' && nflByKey[d.key] && (() => { const s = nflByKey[d.key]; return (
                               <div style={{ marginTop: 12 }}>
                                 <div style={{ fontSize: 13, color: G.textSecondary, marginBottom: 10 }}>
-                                  {s.cash ? <><b style={{ color: G.text }}>{usd(s.cash.total)}</b> {year} cash · {usd(s.weekly)} per check · <b style={{ color: G.text }}>{usd(s.paidSoFar)}</b> paid · {usd(s.remaining)} to come{s.next ? ` · next ${fmtDay(s.next.date, { month: 'short', day: 'numeric' })}` : ''}</> : 'No Spotrac cash on file yet.'}
+                                  {s.cash ? <><b style={{ color: G.text }}>{usd(s.cash.total)}</b> {year} cash · {usd(s.weekly)} per check · <b style={{ color: G.text }}>{usd(s.paidSoFar)}</b> paid · {usd(s.remaining)} to come{s.next ? ` · next ${fmtDay(s.next.date, { month: 'short', day: 'numeric' })}` : ''}</> : 'No Spotrac cash'}
                                 </div>
                                 <NflWeekGrid a={a} s={s} cal={nflCal} user={user} isMobile={isMobile} onChanged={() => ptab.reload()} />
                               </div>
@@ -16193,7 +16263,7 @@ function App() {
           ) : domain === 'sports' ? (
             <>
               {!error && athletesLoaded && view === 'detail' && selected && (
-                <SportsDetail key={selected.name} athlete={selected} isMobile={isMobile} hideContact={isAdmin} companyView={isAdmin} canContracts={canContracts} limited={sportsLimited} user={currentUser} fromPage={domain === 'sports' ? sportsPage : ''} />
+                <SportsDetail key={selected.name} athlete={selected} isMobile={isMobile} hideContact={isAdmin} companyView={isAdmin} canContracts={canContracts} limited={sportsLimited} user={currentUser} fromPage={domain === 'sports' ? sportsPage : ''} onSaved={canEditSide('sports') ? saveAthlete : undefined} />
               )}
               {!error && athletesLoaded && view === 'roster' && navActive && effSportsPage === 'home' && (
                 <SportsDashboard athletes={athletes} isMobile={isMobile} user={currentUser} canContracts={canContracts} decks={sportsDecks || DECKS}

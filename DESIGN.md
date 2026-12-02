@@ -180,6 +180,8 @@ Profile tabs: `pad = isMobile ? 16 : 32`, `padding: \`24px ${pad}px\``.
 
 **Modals.** Backdrop `{ position: "fixed", inset: 0, zIndex: 100, background: "rgba(0,0,0,0.7)", backdropFilter: "blur(4px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }`; panel `{ background: G.surface, border: \`1px solid ${G.surfaceBorderLight}\`, borderRadius: 16, maxWidth: 560, maxHeight: "86vh", overflowY: "auto", padding: 20, animation: "modalIn .2s" }`; title 17px/800; lock body scroll.
 
+**Shared staff-page parts (use these first).** `StatStrip({ items, isMobile })` — equal tiles, label over value, optional `sub`, `bar` (0–1), `chip: { text, tone }`, `info` (ⓘ tooltip), `onEdit` (pencil) and `body` (an open `InlineEdit`); phones 2 × 2. `Panel({ title, action, info })` — card with one eyebrow header and a right action slot. `Chip({ text, tone: 'good' | 'bad' | 'warn' | 'neutral' })` — a verdict is a chip, never a sentence. `InfoDot({ text })` — the only place a source or method note may live. `InlineEdit({ fields, initial, onSave, onClose })` — a card edits its own fields in place (Save / Cancel, `Saving…`, error in place, Saved chip after); `saveAthleteFields(a, patch)` writes a sports record. Styles: `PANEL`, `EYEBROW`, `LINK_BTN`, `GHOST_BTN`. Every tab: StatStrip → main modules → right column that is identical across tabs; phones stack in the same order. Card widths: full, half or third of the 12-column grid, nothing else.
+
 **Skeleton and reveal.** `<TabSkeleton pad isMobile blocks={[120, [200, 200], 300]} />` then `REVEAL`. Gate on every loader.
 
 **Toasts.** Bottom-centre fixed pill `{ position: "fixed", bottom: 18, left: "50%", transform: "translateX(-50%)", zIndex: 400, background: G.surface, border: \`1px solid ${G.surfaceBorderLight}\`, borderRadius: 99, padding: "8px 16px", boxShadow: G.shadowLg, fontSize: 13 }` with a 12px spinner while busy, result for 4 s.
@@ -208,7 +210,7 @@ Sideways scroll only inside `mh-hscroll` containers. Sticky: header (`top: 0, zI
 
 ## 8. Copy rules
 
-Labels and controls, not explanations. Never: feature-describing subtitles, "always/never included" notes, per-toggle descriptions, hint lines, counts with instructions, empty states longer than one line. A `title=` tooltip may carry the one-line source of a number for staff.
+Labels and controls, not explanations. Never: feature-describing subtitles, module subtitles, methodology footnotes, verdict sentences ("Current deal is below the range…" → a `Below range` chip), "always/never included" notes, per-toggle descriptions, hint lines, counts with instructions, empty states longer than two words (`None yet.`). A source or method note goes behind `InfoDot` (or a `title=` tooltip), never inline.
 
 Naming: title case for sidebar pages, sentence case for buttons and labels, no exclamation marks, emoji or "please". Verbs for actions, nouns for places. Confirmations name the thing (`Cordell Ball updated`).
 
