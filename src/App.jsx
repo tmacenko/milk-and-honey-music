@@ -15184,6 +15184,7 @@ function App() {
     setThemeState(t);
     document.documentElement.dataset.theme = t;
     try { localStorage.setItem('mh_theme', t); } catch { /* private mode */ }
+    const tc = document.querySelector('meta[name=theme-color]'); if (tc) tc.content = t === 'dark' ? '#080809' : '#f3f3f5';
   };
   useEffect(() => {
     const onResize = () => setIsMobile(window.innerWidth < 768);
@@ -16004,7 +16005,7 @@ function App() {
   const mobileDrawer = isMobile && isAdmin && mobileNavOpen ? (
     <div onClick={() => setMobileNavOpen(false)} style={{ position: "fixed", inset: 0, zIndex: 300, background: "rgba(0,0,0,0.45)", animation: "fadeIn .15s ease-out" }}>
       <div onClick={e => e.stopPropagation()} style={{ position: "absolute", top: 0, left: 0, bottom: 0, width: "min(300px, 84vw)", background: G.bg, borderRight: `1px solid ${G.surfaceBorder}`, boxShadow: G.shadowLg, display: "flex", flexDirection: "column", animation: `drawerIn .2s ${G.ease}` }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "14px 12px 10px 16px", borderBottom: `1px solid ${G.surfaceBorder}` }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "calc(14px + env(safe-area-inset-top)) 12px 10px 16px", borderBottom: `1px solid ${G.surfaceBorder}` }}>
           <img src="/mh-logo.png" alt="Milk & Honey" style={{ height: 24, objectFit: "contain" }} />
           <div style={{ flex: 1 }} />
           <button onClick={() => setMobileNavOpen(false)} aria-label="Close menu" style={{ background: G.surfaceRaised, border: `1px solid ${G.surfaceBorder}`, borderRadius: 10, color: G.textSecondary, cursor: "pointer", padding: "6px 10px", fontSize: 14, fontFamily: ff }}>✕</button>
@@ -16148,7 +16149,7 @@ function App() {
         {isMobile ? (
           // ── Mobile header ─────────────────────────────────────────────────
           view === 'detail' ? (
-            <div style={{ padding: "12px 16px", borderBottom: `1px solid ${G.surfaceBorder}`, display: "flex", justifyContent: "flex-end", gap: 8, flexShrink: 0 }}>
+            <div style={{ padding: "calc(12px + env(safe-area-inset-top)) 16px 12px", borderBottom: `1px solid ${G.surfaceBorder}`, display: "flex", justifyContent: "flex-end", gap: 8, flexShrink: 0 }}>
               {selected && <DetailExportMenu iconOnly pdfBusy={pdfBusy}
                 onPdf={() => domain === 'sports' ? downloadAthletePdf(selected) : downloadClientPdf(selected)}
                 isAdmin={isAdmin} linkUrl={shareDetailUrl} linkLoading={shareDetailLoading}
@@ -16160,7 +16161,7 @@ function App() {
           ) : (
             <div style={{ flexShrink: 0, position: "sticky", top: 0, zIndex: 40, background: G.bg }}>
               {/* Row 1: logo (left) + export + profile (right) — always just these three */}
-              <div style={{ padding: "14px 16px 10px", display: "flex", gap: 8, alignItems: "center" }}>
+              <div style={{ padding: "calc(14px + env(safe-area-inset-top)) 16px 10px", display: "flex", gap: 8, alignItems: "center" }}>
                 <img src="/mh-logo.png" alt="Milk & Honey" onClick={() => setView('roster')} style={{ height: 28, objectFit: "contain", flexShrink: 0, cursor: "pointer" }} />
                 {isAdmin && <img src="/targa-logo.png" alt="Targa" style={{ height: 15, objectFit: "contain", flexShrink: 0 }} />}
                 <div style={{ flex: 1 }} />
@@ -16271,7 +16272,7 @@ function App() {
         {/* Content (sidebar + page) */}
         <div style={{ flex: 1, display: "flex", minWidth: 0, alignItems: "stretch" }}>
         {sidebar}
-        <div style={{ flex: 1, overflow: "visible", minWidth: 0, paddingBottom: mobileFooter ? 72 : 0 }}>
+        <div style={{ flex: 1, overflow: "visible", minWidth: 0, paddingBottom: mobileFooter ? "calc(72px + env(safe-area-inset-bottom))" : 0 }}>
           {(domain === 'sports' ? (!athletesLoaded || !authKnown) : domain === 'all' ? (!athletesLoaded || loading || !authKnown) : loading) && (
             <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "60vh", flexDirection: "column", gap: 14 }}>
               <span style={{ fontSize: 24, animation: "spin 1s linear infinite", display: "inline-block", color: G.textTertiary }}>⟳</span>
