@@ -2767,9 +2767,9 @@ function DocsModule({ person, kind }) {
           </div>
   );
   return (
-    <div style={{ background: G.surface, border: `1px solid ${G.surfaceBorder}`, borderRadius: 14, padding: 16 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
-        <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.12em", color: G.textTertiary }}>Documents</div>
+    <div style={PANEL}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 0 }}>
+        <div style={EYEBROW}>Documents</div>
         {busy && <div style={{ fontSize: 11.5, color: G.textTertiary }}>Working…</div>}
         <input ref={fileRef} type="file" multiple style={{ display: "none" }} onChange={e => { uploadFiles([...e.target.files], target); e.target.value = ''; }} />
       </div>
@@ -3238,6 +3238,7 @@ function StatStrip({ items, isMobile }) {
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <div style={EYEBROW}>{t.label}{t.info && <InfoDot text={t.info} />}</div>
             <div style={{ flex: 1 }} />
+            {t.link && <a href={t.link.href} target="_blank" rel="noopener noreferrer" style={{ ...LINK_BTN, fontSize: 11, textDecoration: "none" }}>{t.link.label} →</a>}
             {t.onEdit && <button onClick={t.onEdit} title="Edit" style={{ ...LINK_BTN, color: G.textTertiary, fontSize: 13, lineHeight: 1 }}>✎</button>}
           </div>
           <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginTop: 8, flexWrap: "wrap" }}>
@@ -3261,7 +3262,7 @@ function InlineEdit({ fields, initial, onSave, onClose, isMobile }) {
   const [err, setErr] = useState('');
   const save = async () => { setBusy(true); setErr(''); try { await onSave(v); onClose(true); } catch (e) { setErr(e.message || 'Could not save'); setBusy(false); } };
   return (
-    <div style={{ marginTop: 12, display: "grid", gridTemplateColumns: isMobile ? "1fr" : `repeat(${fields.length}, minmax(0, 1fr))`, gap: 10 }}>
+    <div style={{ marginTop: 12, display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(auto-fill, minmax(150px, 1fr))", gap: 10 }}>
       {fields.map((f, i) => (
         <label key={f.key} style={{ display: "block", minWidth: 0 }}>
           <div style={{ ...EYEBROW, marginBottom: 4 }}>{f.label}</div>
@@ -4069,6 +4070,8 @@ function SportsDetail({ athlete: a, isMobile, hideContact, companyView, user, fr
           <ClientTeamFitTab a={a} isMobile={isMobile} pad={pad} user={user} />
         ) : companyView && canContracts && !limited && page === 'deal' ? (
           a.level === 'NFL' ? <NflDealTab a={a} isMobile={isMobile} pad={pad} user={user} /> : <ClientDealTab a={a} isMobile={isMobile} pad={pad} user={user} onSaved={onSaved} />
+        ) : companyView ? (
+          <OverviewTab a={a} isMobile={isMobile} pad={pad} user={user} onSaved={onSaved} canContracts={canContracts} limited={limited} meta={meta} contact={contact} />
         ) : (
         <div style={{ padding: `24px ${pad}px`, display: "flex", flexDirection: "column", gap: 20, background: G.bg }}>
           {a.bio && !companyView && (
@@ -4095,7 +4098,6 @@ function SportsDetail({ athlete: a, isMobile, hideContact, companyView, user, fr
               </div>
             );
           })()}
-          {companyView && (a.level === 'NFL' ? <SocialContractModules athlete={a} isMobile={isMobile} only={canContracts ? undefined : ['social', 'market', 'docs']} /> : <SocialContractModules athlete={a} isMobile={isMobile} only={canContracts && !limited ? ['social', 'contract', 'market', 'docs'] : ['social', 'market', 'docs']} />)}
           {(() => {
             // Chip modules live on the Marketing tab for staff; the public
             // one-pager keeps its partner-visible pair here.
@@ -4118,27 +4120,6 @@ function SportsDetail({ athlete: a, isMobile, hideContact, companyView, user, fr
             return (
               <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : `repeat(${Math.min(cards.length, 4)}, 1fr)`, gap: 12 }}>
                 {cards}
-              </div>
-            );
-          })()}
-          {companyView && (() => {
-            const sizes = [['Shirt', a.shirtSize], ['Hoodie', a.hoodieSize], ['Shorts', a.shortsSize], ['Pants', a.sweatpantsSize], ['Shoes', a.shoeSize], ['Gloves', a.glovesSize], ['Gaming', a.gamingSystem]]
-              .filter(([, v]) => String(v || '').trim());
-            return (
-              <div style={{ background: G.surface, border: `1px solid ${G.cardBorder}`, boxShadow: G.cardShadow, borderRadius: 14, padding: 16 }}>
-                <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.12em", color: G.textTertiary, marginBottom: 11 }}>Apparel & gear</div>
-                {sizes.length === 0
-                  ? <div style={{ fontSize: 13, color: G.textTertiary }}>No sizes on file yet.</div>
-                  : (
-                    <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, 1fr)", gap: "14px 12px" }}>
-                      {sizes.map(([l, v]) => (
-                        <div key={l}>
-                          <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: G.textTertiary }}>{l}</div>
-                          <div style={{ fontSize: 14, fontWeight: 700, color: G.text, marginTop: 3 }}>{v}</div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
               </div>
             );
           })()}
@@ -5056,18 +5037,19 @@ function GrowthBoardSection({ athletes, staff, onOpenAthlete, isMobile }) {
 // ── Socials + contract modules (athlete profile, company view only) ──────────
 // Side-by-side cards: per-platform follower rows with an up/down change arrow
 // (7-day window from SocialHistory), and the contract terms.
-function SocialContractModules({ athlete: a, isMobile, only }) {
-  const wants = (k) => !only || only.includes(k);
+// ── Profile Overview (staff) ─────────────────────────────────────────────────
+// Tiles (deal, next money, reach, marketability), then Details / Socials /
+// Apparel on the left and Documents / Marketability / Links on the right.
+// Each card edits its own fields in place.
+function OverviewTab({ a, isMobile, pad, user, onSaved, canContracts, limited, meta, contact }) {
   const hist = useAdminTab('socialhistory');
   const hist247 = useAdminTab('stathistory');
-  // Signed agreements (college/HS) take over the contract card from the
-  // manual / Spotrac figure when the player has any on file.
-  const ctab = useAdminTab('contracts', 'athletes', wants('contract') && a.level !== 'NFL');
-  // NFL: game checks from Spotrac cash + the PayWeeks tab.
-  const nflPayOn = wants('contract') && a.level === 'NFL';
-  const ptab = useAdminTab('payweeks', 'athletes', nflPayOn);
-  const nflCal = useNflCalendar(nflPayOn);
-  const nflS = useMemo(() => nflPayOn ? nflPaySummary(a, parsePayWeeks(ptab.data), nflCal, nflCal ? nflCal.season : nflSeasonGuess()) : null, [nflPayOn, a, ptab.data, nflCal]);
+  const nfl = a.level === 'NFL', hs = a.level === 'High School';
+  const dealOn = canContracts && !limited;
+  const ctab = useAdminTab('contracts', 'athletes', dealOn && !nfl);
+  const ptab = useAdminTab('payweeks', 'athletes', dealOn && nfl);
+  const nflCal = useNflCalendar(dealOn && nfl);
+  const nflS = useMemo(() => dealOn && nfl ? nflPaySummary(a, parsePayWeeks(ptab.data), nflCal, nflCal ? nflCal.season : nflSeasonGuess()) : null, [dealOn, nfl, a, ptab.data, nflCal]);
   const agCur = useMemo(() => {
     const mine = parseAgreements(ctab.data).filter(x => x.player.toLowerCase() === String(a.name || '').toLowerCase());
     const y = mine.length ? Math.max(...mine.map(x => x.year)) : 0;
@@ -5078,134 +5060,147 @@ function SocialContractModules({ athlete: a, isMobile, only }) {
   const s247 = useMemo(() => latest247From(hist247.data?.rows)[key], [hist247.data, key]);
   const mkt = computeMarketability(a, series, s247);
   const { pd, days } = useMemo(() => {
-    const arr = series;
-    const last = arr[arr.length - 1];
+    const arr = series, last = arr[arr.length - 1];
     if (!last) return { pd: null, days: 0 };
     const target = last.dt.getTime() - 7 * 86400000;
     let base = arr[0];
     for (const r of arr) if (r !== last && Math.abs(r.dt - target) < Math.abs(base.dt - target)) base = r;
     if (base === last) return { pd: null, days: 0 };
-    return {
-      pd: {
-        ig: base.ig > 0 ? last.ig - base.ig : 0,
-        x: base.x > 0 ? last.x - base.x : 0,
-        tk: base.tk > 0 ? last.tk - base.tk : 0,
-      },
-      days: Math.max(1, Math.round((last.dt - base.dt) / 86400000)),
-    };
+    return { pd: { ig: base.ig > 0 ? last.ig - base.ig : 0, x: base.x > 0 ? last.x - base.x : 0, tk: base.tk > 0 ? last.tk - base.tk : 0 }, days: Math.max(1, Math.round((last.dt - base.dt) / 86400000)) };
   }, [series]);
-  const money = (v) => {
-    const n = parseFloat(String(v).replace(/[^0-9.]/g, ''));
-    if (!n) return String(v);
-    return n >= 1e6 ? `$${(n / 1e6).toFixed(n % 1e6 ? 1 : 0).replace(/\.0$/, '')}M` : n >= 1e3 ? `$${Math.round(n / 1e3)}K` : `$${n}`;
-  };
-  const rows = [
+  const socials = [
     a.instagram && { icon: <IgIcon size={18} />, platform: 'Instagram', user: `@${a.instagram}`, url: `https://instagram.com/${a.instagram}`, count: a.igFollowers, d: pd?.ig },
     a.twitter && { icon: <TwIcon size={16} />, platform: 'X', user: `@${a.twitter}`, url: `https://x.com/${a.twitter}`, count: a.twitterFollowers, d: pd?.x },
     a.tiktok && { icon: <TkIcon size={16} />, platform: 'TikTok', user: `@${a.tiktok}`, url: `https://tiktok.com/@${a.tiktok}`, count: a.tiktokFollowers, d: pd?.tk },
   ].filter(Boolean);
-  const agGtd = agCur.reduce((t, x) => t + x.guaranteed, 0), agMax = agCur.reduce((t, x) => t + x.max, 0);
+  const totReach = socials.reduce((t, r) => t + countFrom(r.count), 0);
+  const totD = pd ? pd.ig + pd.x + pd.tk : null;
+  const n = pxDealNum;
+  const agGtd = agCur.reduce((t, x) => t + x.guaranteed, 0);
   const agNext = agCur.flatMap(x => x.payouts.map(p => ({ ...p, party: x.party }))).filter(p => !p.paid && p.date).sort((x, y) => x.date.localeCompare(y.date))[0];
-  const contract = agCur.length
-    ? { main: usd(agGtd), rows: [
-        ['Year', `${agCur[0].year} · ${[...new Set(agCur.map(x => x.type))].join(' + ')}`],
-        agMax > agGtd && ['With incentives', usd(agMax)],
-        agNext && ['Next payout', `${fmtDay(agNext.date, { month: 'short', day: 'numeric' })} · ${usd(agNext.amount)}`],
-      ].filter(Boolean) }
-    : a.contractYearly
-    ? { main: `${money(a.contractYearly)} / yr`, rows: [] }
-    : a.contractAav
-      ? { main: `${money(a.contractAav)} / yr`, rows: [
-          a.contractYears && ['Years', a.contractYears],
-          a.contractTotal && ['Total value', money(a.contractTotal)],
-          a.contractGuaranteed && ['Guaranteed', money(a.contractGuaranteed)],
-          nflS && nflS.cash && ['Per game check', usd(nflS.weekly)],
-          nflS && nflS.cash && ['Paid so far', `${usd(nflS.paidSoFar)} · ${nflS.paidWeeks} of ${NFL_WEEKS}`],
-          nflS && nflS.next && ['Next check', `${fmtDay(nflS.next.date, { month: 'short', day: 'numeric' })} · ${usd(nflS.next.amount)}`],
-        ].filter(Boolean) }
-      : null;
-  const show = (k) => wants(k) && (k !== 'contract' || a.level === 'NFL' || !!contract);
-  const mod = { background: G.surface, border: `1px solid ${G.cardBorder}`, boxShadow: G.cardShadow, borderRadius: 14, padding: 16 };
-  const head = (label, right) => (
-    <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 10 }}>
-      <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.12em", color: G.textTertiary }}>{label}</div>
-      {right ? <div style={{ fontSize: 11, color: G.textTertiary }}>{right}</div> : null}
+  const deal = agCur.length ? { value: usd(agGtd), sub: `${agCur[0].year} · ${[...new Set(agCur.map(x => x.type))].join(' + ')}` }
+    : n(a.contractYearly) ? { value: `${pxMoney(n(a.contractYearly))} / yr`, sub: `${parseInt(a.contractSeason, 10) || nflSeasonGuess()} season` }
+    : n(a.contractAav) ? { value: `${pxMoney(n(a.contractAav))} / yr`, sub: [a.contractYears && (/[–-]/.test(String(a.contractYears)) ? String(a.contractYears) : `${a.contractYears} yrs`), n(a.contractTotal) && `${pxMoney(n(a.contractTotal))} total`].filter(Boolean).join(' · ') }
+    : { value: '', sub: '' };
+  const nextPay = agNext ? { label: 'Next payout', value: usd(agNext.amount), sub: `${fmtDay(agNext.date)} · ${agNext.party}` }
+    : nflS && nflS.next && nflS.next.amount ? { label: 'Next check', value: usd(nflS.next.amount), sub: `${fmtDay(nflS.next.date)} · week ${nflS.next.week}` } : null;
+  const [edit, setEdit] = useState('');
+  const [saved, setSaved] = useState('');
+  const canEdit = !!onSaved;
+  const save = async (patch, which) => { const u = await saveAthleteFields(a, patch); onSaved(u); setSaved(which); setTimeout(() => setSaved(''), 2500); };
+  const editBtn = (k) => saved === k ? <Chip text="Saved" tone="good" /> : canEdit && edit !== k ? <button onClick={() => setEdit(k)} title="Edit" style={{ ...LINK_BTN, color: G.textTertiary, fontSize: 13, lineHeight: 1 }}>✎</button> : null;
+  const cell = ([label, value, href]) => (
+    <div key={label} style={{ minWidth: 0, gridColumn: label === 'Address' && !isMobile ? "span 2" : undefined }}>
+      <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: G.textTertiary }}>{label}</div>
+      {href
+        ? <a href={href} target={href.startsWith('http') ? '_blank' : undefined} rel="noopener noreferrer" style={{ display: "block", fontSize: 14, fontWeight: 700, color: G.text, marginTop: 3, textDecoration: "none", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{value}</a>
+        : <div style={{ fontSize: 14, fontWeight: 700, color: G.text, marginTop: 3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{value}</div>}
     </div>
   );
-  const nMods = ['social', 'contract', 'market', 'docs'].filter(k => show(k) && (k !== 'docs' || BOX_DOCS_ENABLED)).length;
-  if (hist.loading || hist247.loading) return <TabSkeleton pad={0} isMobile={isMobile} blocks={[Array(nMods).fill(180)]} />;
+  const grid = { display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(auto-fill, minmax(150px, 1fr))", gap: "14px 16px" };
+  const sizes = [['Shirt', a.shirtSize], ['Hoodie', a.hoodieSize], ['Shorts', a.shortsSize], ['Pants', a.sweatpantsSize], ['Shoes', a.shoeSize], ['Gloves', a.glovesSize], ['Gaming', a.gamingSystem]].filter(([, v]) => String(v || '').trim());
+  const empty = <div style={{ fontSize: 13, color: G.textTertiary }}>—</div>;
+  if (hist.loading || hist247.loading) return <TabSkeleton pad={pad} isMobile={isMobile} blocks={[[124, 124, 124, 124], [320, 320]]} />;
+  const tiles = [
+    dealOn && { label: nfl ? 'Contract' : 'Deal', value: deal.value, sub: deal.sub },
+    dealOn && nextPay && { label: nextPay.label, value: nextPay.value, sub: nextPay.sub },
+    { label: 'Total reach', value: totReach ? bigNum(totReach) : '', chip: totD ? { text: `${totD > 0 ? '↑' : '↓'} ${bigNum(Math.abs(totD))}`, tone: totD > 0 ? 'good' : 'bad' } : undefined, sub: pd ? `${days}-day change` : '' },
+    { label: 'Marketability', value: String(mkt.score), sub: 'of 100' },
+  ];
+  const detailFields = [
+    { key: 'height', label: 'Height', placeholder: `6'1"` }, { key: 'weight', label: 'Weight', placeholder: '210' }, { key: 'hometown', label: 'Hometown' },
+    { key: 'jerseyNumber', label: 'Jersey #' }, { key: 'birthday', label: 'Birthday', placeholder: 'MM/DD/YYYY' },
+    hs && { key: 'classOf', label: 'Class of' }, hs && { key: 'committedTo', label: 'Committed to' },
+    { key: 'address', label: 'Address' },
+  ].filter(Boolean);
+  const pick = (fields) => Object.fromEntries(fields.map(f => [f.key, a[f.key] == null ? '' : String(a[f.key])]));
+  const socialFields = [{ key: 'instagram', label: 'Instagram' }, { key: 'twitter', label: 'X' }, { key: 'tiktok', label: 'TikTok' }];
+  const gearFields = [{ key: 'shirtSize', label: 'Shirt' }, { key: 'hoodieSize', label: 'Hoodie' }, { key: 'shortsSize', label: 'Shorts' }, { key: 'sweatpantsSize', label: 'Pants' }, { key: 'shoeSize', label: 'Shoes' }, { key: 'glovesSize', label: 'Gloves' }, { key: 'gamingSystem', label: 'Gaming' }];
+  const handle = (v) => String(v || '').trim().replace(/^@/, '').replace(/^https?:\/\/(www\.)?(instagram\.com|x\.com|twitter\.com|tiktok\.com)\/@?/, '').replace(/\/.*$/, '');
   return (
-    <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : `repeat(${['social', 'contract', 'market', 'docs'].filter(k => show(k) && (k !== 'docs' || BOX_DOCS_ENABLED)).length}, minmax(0, 1fr))`, gap: 12 }}>
-      {show('social') && <div style={mod}>
-        {head('Social media', pd ? `${days}-day change` : '')}
-        {rows.length === 0 ? <div style={{ fontSize: 13, color: G.textTertiary, padding: "8px 0" }}>No socials on file.</div>
-          : rows.map((r, i) => (
-            <a key={i} href={r.url} target="_blank" rel="noopener noreferrer"
-              style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 0", borderBottom: i < rows.length - 1 ? `1px solid ${G.surfaceBorder}` : "none", textDecoration: "none", color: G.text }}>
-              {r.icon}
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: G.text }}>{r.platform}</div>
-                <div style={{ fontSize: 12, color: G.textTertiary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.user}</div>
-              </div>
-              <div style={{ textAlign: "right", flexShrink: 0 }}>
-                <div style={{ fontSize: 14, fontWeight: 700, color: G.text }}>{r.count || '—'}</div>
-                {r.d != null && r.d !== 0 && (
-                  <div style={{ fontSize: 12, fontWeight: 700, color: r.d > 0 ? G.green : G.red }}>{r.d > 0 ? '↑' : '↓'} {bigNum(Math.abs(r.d))}</div>
+    <div style={{ padding: `24px ${pad}px 32px`, display: "flex", flexDirection: "column", gap: 20, background: G.bg, ...REVEAL }}>
+      <StatStrip items={tiles} isMobile={isMobile} />
+      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 2fr) minmax(0, 1fr)", gap: 20, alignItems: "start" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 20, minWidth: 0 }}>
+          <Panel title="Details" action={editBtn('details')}>
+            {edit === 'details'
+              ? <InlineEdit isMobile={isMobile} fields={detailFields} initial={pick(detailFields)} onSave={v => save(v, 'details')} onClose={() => setEdit('')} />
+              : (meta.length || contact.length) ? (
+                <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                  {meta.length > 0 && <div style={grid}>{meta.map(cell)}</div>}
+                  {contact.length > 0 && <div style={{ ...grid, paddingTop: 14, borderTop: `1px solid ${G.surfaceBorder}` }}>{contact.map(cell)}</div>}
+                </div>
+              ) : empty}
+          </Panel>
+          <Panel title="Socials" action={editBtn('socials')}>
+            {edit === 'socials'
+              ? <InlineEdit isMobile={isMobile} fields={socialFields} initial={pick(socialFields)} onSave={v => save({ instagram: handle(v.instagram), twitter: handle(v.twitter), tiktok: handle(v.tiktok) }, 'socials')} onClose={() => setEdit('')} />
+              : socials.length === 0 ? empty : (<>
+                {socials.map((r, i) => (
+                  <a key={i} href={r.url} target="_blank" rel="noopener noreferrer"
+                    style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 0", borderBottom: `1px solid ${G.surfaceBorder}`, textDecoration: "none", color: G.text }}>
+                    {r.icon}
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 13, fontWeight: 600, color: G.text }}>{r.platform}</div>
+                      <div style={{ fontSize: 11.5, color: G.textTertiary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.user}</div>
+                    </div>
+                    <div style={{ textAlign: "right", flexShrink: 0 }}>
+                      <div style={{ fontSize: 14, fontWeight: 700, color: G.text, fontVariantNumeric: "tabular-nums" }}>{r.count || '—'}</div>
+                      {r.d != null && r.d !== 0 && <div style={{ fontSize: 11.5, fontWeight: 700, color: r.d > 0 ? G.green : G.red }}>{r.d > 0 ? '↑' : '↓'} {bigNum(Math.abs(r.d))}</div>}
+                    </div>
+                  </a>
+                ))}
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, paddingTop: 10 }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: G.text }}>Total reach</div>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: G.text, fontVariantNumeric: "tabular-nums" }}>{totReach ? bigNum(totReach) : '—'}</div>
+                </div>
+              </>)}
+          </Panel>
+          {(sizes.length > 0 || canEdit) && (
+            <Panel title="Apparel & gear" action={editBtn('gear')}>
+              {edit === 'gear'
+                ? <InlineEdit isMobile={isMobile} fields={gearFields} initial={pick(gearFields)} onSave={v => save(v, 'gear')} onClose={() => setEdit('')} />
+                : sizes.length === 0 ? empty : (
+                  <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, 1fr)", gap: "14px 12px" }}>
+                    {sizes.map(([l, v]) => (
+                      <div key={l}>
+                        <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: G.textTertiary }}>{l}</div>
+                        <div style={{ fontSize: 14, fontWeight: 700, color: G.text, marginTop: 3 }}>{v}</div>
+                      </div>
+                    ))}
+                  </div>
                 )}
-              </div>
-            </a>
-          ))}
-        {rows.length > 0 && (() => {
-          const totReach = rows.reduce((s, r) => s + countFrom(r.count), 0);
-          const totD = pd ? (pd.ig + pd.x + pd.tk) : null;
-          return (
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, paddingTop: 10, marginTop: 2, borderTop: `1px solid ${G.surfaceBorder}` }}>
-              <div style={{ fontSize: 13, fontWeight: 700, color: G.text }}>Total reach</div>
-              <div style={{ textAlign: "right" }}>
-                <div style={{ fontSize: 14, fontWeight: 700, color: G.text }}>{totReach ? bigNum(totReach) : '—'}</div>
-                {totD != null && totD !== 0 && (
-                  <div style={{ fontSize: 12, fontWeight: 700, color: totD > 0 ? G.green : G.red }}>{totD > 0 ? '↑' : '↓'} {bigNum(Math.abs(totD))}</div>
-                )}
-              </div>
+            </Panel>
+          )}
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 20, minWidth: 0 }}>
+          {BOX_DOCS_ENABLED && <DocsModule person={a.name} kind="sports" />}
+          <Panel title="Marketability">
+            <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
+              <span style={{ fontSize: 24, fontWeight: 800, color: G.text, letterSpacing: "-0.03em", lineHeight: 1 }}>{mkt.score}</span>
+              <span style={{ fontSize: 11.5, color: G.textTertiary }}>/ 100</span>
             </div>
-          );
-        })()}
-      </div>}
-      {show('contract') && <div style={mod}>
-        {head('Contract', contract && !a.contractYearly && !agCur.length
-          ? <a href={a.contractUrl || `https://www.spotrac.com/search?q=${encodeURIComponent(a.name)}`} target="_blank" rel="noopener noreferrer" style={{ fontSize: 11, color: G.green, fontWeight: 600, textDecoration: "none" }}>View Spotrac page →</a>
-          : '')}
-        {!contract ? <div style={{ fontSize: 13, color: G.textTertiary, padding: "8px 0" }}>No contract on file yet.</div>
-          : (
-            <>
-              <div style={{ fontSize: 22, fontWeight: 800, color: G.text, letterSpacing: "-0.02em" }}>{contract.main}</div>
-              {contract.rows.map(([l, v], i) => (
-                <div key={i} style={{ display: "flex", justifyContent: "space-between", padding: "7px 0", borderBottom: i < contract.rows.length - 1 ? `1px solid ${G.surfaceBorder}` : "none", fontSize: 13, marginTop: i === 0 ? 10 : 0 }}>
-                  <span style={{ color: G.textTertiary }}>{l}</span><span style={{ color: G.text, fontWeight: 600 }}>{v}</span>
+            <div style={{ marginTop: 12 }}>
+              {mkt.parts.map(([l, v, max]) => (
+                <div key={l} style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0" }}>
+                  <span style={{ fontSize: 11.5, color: G.textTertiary, width: 72, flexShrink: 0 }}>{l}</span>
+                  <div style={{ flex: 1, height: 3, background: G.surfaceBorder, borderRadius: 2 }}><div style={{ width: `${Math.round((v / max) * 100)}%`, height: "100%", background: G.green, borderRadius: 2 }} /></div>
+                  <span style={{ fontSize: 11.5, color: G.textSecondary, width: 38, textAlign: "right", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{v}/{max}</span>
                 </div>
               ))}
-            </>
-          )}
-      </div>}
-      {show('market') && <div style={mod}>
-        {head('Marketability', '')}
-        <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
-          <span style={{ fontSize: 30, fontWeight: 800, color: G.green, letterSpacing: "-0.02em", lineHeight: 1 }}>{mkt.score}</span>
-          <span style={{ fontSize: 12, color: G.textTertiary }}>/ 100</span>
-        </div>
-        <div style={{ marginTop: 12 }}>
-          {mkt.parts.map(([l, v, max]) => (
-            <div key={l} style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0" }}>
-              <span style={{ fontSize: 11, color: G.textTertiary, width: 68, flexShrink: 0 }}>{l}</span>
-              <div style={{ flex: 1, height: 4, background: G.surfaceRaised, borderRadius: 2 }}>
-                <div style={{ width: `${Math.round((v / max) * 100)}%`, height: "100%", background: G.green, borderRadius: 2, opacity: 0.85 }} />
-              </div>
-              <span style={{ fontSize: 11, color: G.textSecondary, width: 38, textAlign: "right", flexShrink: 0 }}>{v}/{max}</span>
             </div>
-          ))}
+          </Panel>
+          {(a.profileUrl247 || a.filmUrl || a.contractUrl) && (
+            <Panel title="Links">
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {a.filmUrl && <a href={a.filmUrl} target="_blank" rel="noopener noreferrer" style={{ ...LINK_BTN, fontSize: 13, textDecoration: "none" }}>Film →</a>}
+                {a.profileUrl247 && <a href={a.profileUrl247} target="_blank" rel="noopener noreferrer" style={{ ...LINK_BTN, fontSize: 13, textDecoration: "none" }}>247Sports →</a>}
+                {nfl && dealOn && <a href={a.contractUrl || `https://www.spotrac.com/search?q=${encodeURIComponent(a.name)}`} target="_blank" rel="noopener noreferrer" style={{ ...LINK_BTN, fontSize: 13, textDecoration: "none" }}>Spotrac →</a>}
+              </div>
+            </Panel>
+          )}
         </div>
-      </div>}
-      {show('docs') && BOX_DOCS_ENABLED && <DocsModule person={a.name} kind="sports" />}
+      </div>
     </div>
   );
 }
@@ -13289,107 +13284,64 @@ function NflDealTab({ a, isMobile, pad, user }) {
   const season = cal ? cal.season : nflSeasonGuess();
   const s = useMemo(() => nflPaySummary(a, payRows, cal, season), [a, payRows, cal, season]);
   const c = s.cash;
-  const card = { background: G.surface, border: `1px solid ${G.cardBorder}`, boxShadow: G.cardShadow, borderRadius: 14, padding: 20, minWidth: 0 };
-  const eyebrow = { fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.1em", color: G.textTertiary };
-  const big = (v, size = 28) => <div style={{ fontSize: size, fontWeight: 800, letterSpacing: "-0.03em", color: G.text, marginTop: 8, lineHeight: 1.05, fontVariantNumeric: "tabular-nums" }}>{v}</div>;
-  const sub = (t) => <div style={{ fontSize: 12.5, color: G.textSecondary, marginTop: 8 }}>{t}</div>;
   const [schedOpen, setSchedOpen] = useState(false);
-  if (ptab.loading && !ptab.data) return <TabSkeleton pad={pad} isMobile={isMobile} blocks={[[124, 124], [124, 124, 124], 280]} />;
+  if (ptab.loading && !ptab.data) return <TabSkeleton pad={pad} isMobile={isMobile} blocks={[[124, 124, 124, 124], 280]} />;
   const ahead = Object.keys(a.cashByYear || {}).map(Number).filter(y => y > season).sort();
   const breakdown = c ? [['Base salary', c.base], ['Roster bonus', c.roster], ['Workout bonus', c.workout], ['Signing bonus', c.signing], ['Option bonus', c.option], ['Restructure', c.restructure], ['Incentives', c.incentives]].filter(([, v]) => v > 0) : [];
   const n = (v) => pxDealNum(v);
+  const nextState = s.next ? (s.next.amount ? null : { text: 'Off roster', tone: 'warn' }) : s.curWeek ? { text: 'Season over', tone: 'neutral' } : { text: 'Not started', tone: 'neutral' };
+  const tiles = [
+    { label: `${season} cash`, value: c ? usd(c.total) : '', sub: c ? `${usd(s.weekly)} per check${s.lumps ? ` · ${usd(s.lumps)} at signing` : ''}` : '' },
+    { label: 'Paid so far', value: usd(s.paidSoFar), bar: s.projected ? s.paidSoFar / s.projected : 0, sub: `${s.paidWeeks} of ${NFL_WEEKS} checks${s.lumps ? ' + signing' : ''}${s.remaining ? ` · ${pxMoney(s.remaining)} left` : ''}` },
+    { label: 'Next check', value: s.next && s.next.amount ? usd(s.next.amount) : '', sub: s.next && s.next.amount ? `${fmtDay(s.next.date)} · week ${s.next.week}` : '', chip: nextState },
+    { label: 'Contract', value: n(a.contractAav) ? `${pxMoney(n(a.contractAav))} / yr` : '', sub: [a.contractYears && (/[–-]/.test(String(a.contractYears)) ? String(a.contractYears) : `${a.contractYears} yrs`), n(a.contractTotal) && `${pxMoney(n(a.contractTotal))} total`, n(a.contractGuaranteed) && `${pxMoney(n(a.contractGuaranteed))} gtd`].filter(Boolean).join(' · '), link: { label: 'Spotrac', href: a.contractUrl || `https://www.spotrac.com/search?q=${encodeURIComponent(a.name)}` } },
+  ];
+  const rows = s.schedule.filter(x => x.amount > 0 || x.state === 'missed');
   return (
     <div style={{ padding: `24px ${pad}px 32px`, display: "flex", flexDirection: "column", gap: 20, background: G.bg, ...REVEAL }}>
-      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 1fr) minmax(0, 1fr)", gap: 20 }}>
-        <div style={card}>
-          <div style={eyebrow}>{season} cash</div>
-          {big(c ? usd(c.total) : '—')}
-          {sub(c ? `${usd(s.weekly)} per game check${s.lumps ? ` · ${usd(s.lumps)} at signing` : ''}` : 'No Spotrac cash on file yet.')}
-        </div>
-        <div style={card}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <div style={eyebrow}>Contract</div><div style={{ flex: 1 }} />
-            <a href={a.contractUrl || `https://www.spotrac.com/search?q=${encodeURIComponent(a.name)}`} target="_blank" rel="noopener noreferrer" style={{ fontSize: 11, color: G.green, fontWeight: 600, textDecoration: "none" }}>Spotrac →</a>
-          </div>
-          {big(n(a.contractAav) ? `${pxMoney(n(a.contractAav))} / yr` : '—')}
-          {sub([a.contractYears && (/[–-]/.test(String(a.contractYears)) ? String(a.contractYears) : `${a.contractYears} yrs`), n(a.contractTotal) && `${pxMoney(n(a.contractTotal))} total`, n(a.contractGuaranteed) && `${pxMoney(n(a.contractGuaranteed))} guaranteed`].filter(Boolean).join(' · ') || 'Terms from Spotrac.')}
-        </div>
-      </div>
-      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(3, minmax(0, 1fr))", gap: 20, marginTop: -4 }}>
-        <div style={card}>
-          <div style={eyebrow}>Paid so far</div>
-          {big(usd(s.paidSoFar), 24)}
-          <div style={{ height: 4, borderRadius: 2, background: G.surfaceBorder, marginTop: 10, overflow: "hidden" }}><div style={{ width: `${s.projected ? Math.min(100, Math.round(s.paidSoFar / s.projected * 100)) : 0}%`, height: "100%", background: G.green }} /></div>
-          <div style={{ fontSize: 12.5, color: G.textSecondary, marginTop: 6 }}>{s.paidWeeks} of {NFL_WEEKS} checks{s.lumps ? ' + signing' : ''}</div>
-        </div>
-        <div style={card}>
-          <div style={eyebrow}>Remaining</div>
-          {big(usd(s.remaining), 24)}
-          {sub(!s.remainingWeeks ? 'Season complete.' : s.rateNow ? `${s.remainingWeeks} check${s.remainingWeeks === 1 ? '' : 's'} · ${usd(s.rateNow)} each` : 'Off the roster.')}
-        </div>
-        {!isMobile && (
-          <div style={card}>
-            <div style={eyebrow}>Next check</div>
-            {big(s.next && s.next.amount ? usd(s.next.amount) : '—', 24)}
-            {sub(s.next ? (s.next.amount ? `${fmtDay(s.next.date)} · week ${s.next.week}` : 'Off the roster.') : s.curWeek ? 'Season complete.' : 'Season hasn\'t started.')}
-          </div>
-        )}
-      </div>
-      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 3fr) minmax(0, 2fr)", gap: 20, alignItems: "start" }}>
-        <div style={card}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14 }}>
-            <div style={eyebrow}>Game checks</div>
-            <div style={{ flex: 1 }} />
-            <span style={{ fontSize: 11.5, fontWeight: 600, color: nflStatusColor(s.status) }}>{s.status || '—'}</span>
-          </div>
+      <StatStrip items={tiles} isMobile={isMobile} />
+      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 2fr) minmax(0, 1fr)", gap: 20, alignItems: "start" }}>
+        <Panel title="Game checks" action={<span style={{ fontSize: 11.5, fontWeight: 600, color: nflStatusColor(s.status) }}>{s.status || '—'}</span>}>
           <NflWeekGrid a={a} s={s} cal={cal} user={user} isMobile={isMobile} onChanged={() => ptab.reload()} />
-          {(() => {
-            // Dated schedule, folded like a college agreement's payouts.
-            const rows = s.schedule.filter(x => x.amount > 0 || x.state === 'missed');
-            if (!rows.length) return null;
-            return (<>
-              {schedOpen && (
-                <div style={{ marginTop: 14, borderTop: `1px solid ${G.surfaceBorder}` }}>
-                  {rows.map(x => (
-                    <div key={x.week} style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr auto" : "110px 1fr auto", gap: 10, padding: "6px 0", borderBottom: `1px solid ${G.surfaceBorder}`, fontSize: 13, alignItems: "center" }}>
-                      <span style={{ color: x.state === 'paid' ? G.textTertiary : G.text, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{x.date ? fmtDay(x.date) : `Week ${x.week}`}</span>
-                      {!isMobile && <span style={{ color: G.textTertiary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{[`Week ${x.week}`, x.status, x.team, x.source === 'estimate' ? 'est.' : x.source === 'manual' ? 'by hand' : ''].filter(Boolean).join(' · ')}</span>}
-                      <span style={{ fontWeight: 600, color: x.state === 'paid' || x.state === 'missed' ? G.textTertiary : G.text, textDecoration: x.state === 'paid' ? "line-through" : "none", fontVariantNumeric: "tabular-nums" }}>{x.state === 'missed' ? 'Off roster' : usd(x.amount)}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-              <div style={{ display: "flex", gap: 14, marginTop: 10, alignItems: "center" }}>
-                <button onClick={() => setSchedOpen(o => !o)} style={{ background: "none", border: "none", color: G.green, cursor: "pointer", fontSize: 12, fontWeight: 600, padding: 0, fontFamily: ff }}>{schedOpen ? 'Hide schedule' : `Show ${rows.length} payouts`}</button>
-                <span style={{ fontSize: 11.5, color: G.textTertiary, fontVariantNumeric: "tabular-nums" }}>{usd(s.paid)} of {usd(s.paid + s.remaining)} paid</span>
-              </div>
-            </>);
-          })()}
-        </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 20, minWidth: 0 }}>
-          {c && (
-            <div style={card}>
-              <div style={eyebrow}>{season} breakdown</div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px 16px", marginTop: 12 }}>
-                {breakdown.map(([l, v]) => (
-                  <div key={l}>
-                    <div style={eyebrow}>{l}</div>
-                    <div style={{ fontSize: 14, fontWeight: 700, color: G.text, marginTop: 2, fontVariantNumeric: "tabular-nums" }}>{usd(v)}</div>
+          {rows.length > 0 && (<>
+            {schedOpen && (
+              <div style={{ marginTop: 14, borderTop: `1px solid ${G.surfaceBorder}` }}>
+                {rows.map(x => (
+                  <div key={x.week} style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr auto" : "110px 1fr auto", gap: 10, padding: "6px 0", borderBottom: `1px solid ${G.surfaceBorder}`, fontSize: 13, alignItems: "center" }}>
+                    <span style={{ color: x.state === 'paid' ? G.textTertiary : G.text, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{x.date ? fmtDay(x.date) : `Week ${x.week}`}</span>
+                    {!isMobile && <span style={{ color: G.textTertiary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{[`Week ${x.week}`, x.status, x.team, x.source === 'estimate' ? 'est.' : x.source === 'manual' ? 'by hand' : ''].filter(Boolean).join(' · ')}</span>}
+                    <span style={{ fontWeight: 600, color: x.state === 'paid' || x.state === 'missed' ? G.textTertiary : G.text, textDecoration: x.state === 'paid' ? "line-through" : "none", fontVariantNumeric: "tabular-nums" }}>{x.state === 'missed' ? '—' : usd(x.amount)}</span>
                   </div>
                 ))}
               </div>
-              {ahead.length > 0 && (
-                <div style={{ marginTop: 14, borderTop: `1px solid ${G.surfaceBorder}` }}>
-                  {ahead.map(y => (
-                    <div key={y} style={{ display: "flex", justifyContent: "space-between", padding: "7px 0", borderBottom: `1px solid ${G.surfaceBorder}`, fontSize: 13 }}>
-                      <span style={{ color: G.textTertiary }}>{y}</span><span style={{ color: G.text, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{usd(a.cashByYear[y].total)}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
+            )}
+            <div style={{ display: "flex", gap: 14, marginTop: 12, alignItems: "center", fontSize: 12.5 }}>
+              <button onClick={() => setSchedOpen(o => !o)} style={LINK_BTN}>{schedOpen ? 'Hide' : `${rows.length} payouts`}</button>
+              <span style={{ color: G.textTertiary, fontVariantNumeric: "tabular-nums" }}>{usd(s.paid)} of {usd(s.paid + s.remaining)} paid</span>
             </div>
-          )}
-        </div>
+          </>)}
+        </Panel>
+        {c && (
+          <Panel title={`${season} breakdown`}>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px 16px" }}>
+              {breakdown.map(([l, v]) => (
+                <div key={l}>
+                  <div style={EYEBROW}>{l}</div>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: G.text, marginTop: 2, fontVariantNumeric: "tabular-nums" }}>{usd(v)}</div>
+                </div>
+              ))}
+            </div>
+            {ahead.length > 0 && (
+              <div style={{ marginTop: 14, borderTop: `1px solid ${G.surfaceBorder}` }}>
+                {ahead.map(y => (
+                  <div key={y} style={{ display: "flex", justifyContent: "space-between", padding: "7px 0", borderBottom: `1px solid ${G.surfaceBorder}`, fontSize: 13 }}>
+                    <span style={{ color: G.textTertiary }}>{y}</span><span style={{ color: G.text, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{usd(a.cashByYear[y].total)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Panel>
+        )}
       </div>
     </div>
   );
@@ -15957,13 +15909,27 @@ function App() {
   const mobileNavStrip = (
     <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
       {domainToggle}
-      <button onClick={() => setMobileNavOpen(true)}
-        style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, background: G.surface, border: `1px solid ${G.surfaceBorder}`, borderRadius: 10, padding: "8px 12px", color: G.text, fontWeight: 600, fontSize: 13, cursor: "pointer", fontFamily: ff, minWidth: 0 }}>
-        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{currentNavLabel}</span>
-        <span style={{ fontSize: 9, color: G.textTertiary, flexShrink: 0 }}>▾</span>
-      </button>
     </div>
   );
+  // Phone: a sticky footer with the side's main pages; More opens the drawer.
+  const footerItems = isAdmin ? (navSide === 'sports' ? ['home', 'roster', 'contracts', 'marketing-group'] : ['home', 'roster', 'marketing'])
+    .map(k => navItems.find(it => it.key === k)).filter(Boolean)
+    .map(it => it.children ? { ...it.children[0], label: it.label, icon: it.icon, dot: it.dot, group: it } : it) : [];
+  const mobileFooter = isMobile && isAdmin && authKnown ? (
+    <div style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 60, background: G.surfaceGlass, backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", borderTop: `1px solid ${G.surfaceBorder}`, display: "grid", gridTemplateColumns: `repeat(${footerItems.length + 1}, 1fr)`, padding: "4px 8px calc(4px + env(safe-area-inset-bottom))" }}>
+      {[...footerItems, { key: 'more', label: 'More', icon: 'M4 6h16M4 12h16M4 18h16', more: true }].map(it => {
+        const on = it.more ? mobileNavOpen : it.group ? it.group.children.some(c => c.key === navPage) : navPage === it.key;
+        return (
+          <button key={it.key} onClick={() => it.more ? setMobileNavOpen(true) : navClick(it)}
+            style={{ position: "relative", background: "none", border: "none", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 3, minHeight: 48, padding: "4px 0", color: on ? G.green : G.textTertiary, fontFamily: ff, fontSize: 10, fontWeight: on ? 700 : 600, letterSpacing: "0.02em", cursor: "pointer" }}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d={it.icon} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
+            <span>{it.label}</span>
+            {it.dot && <span style={{ position: "absolute", top: 6, right: "calc(50% - 14px)", width: 7, height: 7, borderRadius: "50%", background: G.green }} />}
+          </button>
+        );
+      })}
+    </div>
+  ) : null;
   // Phone drawer — the desktop sidebar, slid in from the left.
   const mobileDrawer = isMobile && isAdmin && mobileNavOpen ? (
     <div onClick={() => setMobileNavOpen(false)} style={{ position: "fixed", inset: 0, zIndex: 300, background: "rgba(0,0,0,0.45)", animation: "fadeIn .15s ease-out" }}>
@@ -16086,6 +16052,7 @@ function App() {
       )}
       {onboardLinksOpen && <OnboardLinksModal onClose={() => setOnboardLinksOpen(false)} />}
       {mobileDrawer}
+      {mobileFooter}
       <style>{`
         @keyframes spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
         @keyframes chatDot{0%,80%,100%{opacity:.2;transform:scale(.8)}40%{opacity:1;transform:scale(1)}}
@@ -16240,7 +16207,7 @@ function App() {
         {/* Content (sidebar + page) */}
         <div style={{ flex: 1, display: "flex", minWidth: 0, alignItems: "stretch" }}>
         {sidebar}
-        <div style={{ flex: 1, overflow: "visible", minWidth: 0 }}>
+        <div style={{ flex: 1, overflow: "visible", minWidth: 0, paddingBottom: mobileFooter ? 72 : 0 }}>
           {(domain === 'sports' ? (!athletesLoaded || !authKnown) : domain === 'all' ? (!athletesLoaded || loading || !authKnown) : loading) && (
             <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "60vh", flexDirection: "column", gap: 14 }}>
               <span style={{ fontSize: 24, animation: "spin 1s linear infinite", display: "inline-block", color: G.textTertiary }}>⟳</span>

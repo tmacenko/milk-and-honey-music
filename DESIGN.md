@@ -196,7 +196,7 @@ Flex row: 176px sticky sidebar (staff, desktop) + page. Full width with side pad
 
 | Element | Desktop | Phone |
 | --- | --- | --- |
-| Navigation | sidebar | ☰ opens a drawer that is the same sidebar; a `Current page ▾` button opens it too |
+| Navigation | sidebar | sticky footer with the side's main pages (Home, Roster, Contracts, Marketing) + More; More and ☰ open the drawer, which is the same sidebar |
 | Header | one row | row 1: ☰, logo, Export icon, profile; row 2: toggle + page button or search |
 | Filters | in the open (≤4) | `FilterMenu` compact |
 | Card grids | `auto-fill, minmax(…, 1fr)` | single column or a snap-scroll strip |
