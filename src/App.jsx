@@ -13962,9 +13962,12 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
         return isMobile ? (
           <div style={{ marginBottom: 14 }}>
             <div className="mh-hscroll" style={{ display: "flex", gap: 8, alignItems: "center", overflowX: "auto", margin: "0 -16px", padding: "0 16px 8px" }}>
-              {switches}{yearPick}
+              {switches}
             </div>
-            {search}
+            <div style={{ display: "flex", gap: 8 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>{search}</div>
+              {yearPick}
+            </div>
           </div>
         ) : (
           <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 14 }}>
