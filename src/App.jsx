@@ -2488,7 +2488,13 @@ function buildLastGameLine(log) {
   } else if (num('Punts') > 0) {
     parts = [`${num('Punts')} Punts`, ...(num('Gross Avg Punt Yards') > 0 ? [`${by['Gross Avg Punt Yards']} Avg`] : [])];
   }
+  // One number to rank the week's performances across positions (fantasy-style).
+  const pts = num('Passing Yards') / 25 + num('Passing Touchdowns') * 4 - num('Interceptions') * (num('Passing Attempts') > 0 ? 2 : 0)
+    + (num('Rushing Yards') + num('Receiving Yards')) / 10 + (num('Rushing Touchdowns') + num('Receiving Touchdowns')) * 6 + num('Receptions') * 0.5
+    + num('Total Tackles') * 1 + num('Sacks') * 3 + (num('Passing Attempts') > 0 ? 0 : num('Interceptions') * 4) + num('Forced Fumbles') * 2 + num('Passes Defended') * 1
+    + num('Field Goals Made') * 3 + num('Extra Points Made');
   return {
+    pts: Math.round(pts * 10) / 10, when: ev.gameDate || '',
     pre: `${(ev.atVs === 'at' || ev.atVs === '@') ? '@' : 'vs'} ${(ev.opponent || {}).abbreviation || ''}`.trim(),
     vs: (ev.atVs === 'at' || ev.atVs === '@') ? '@' : 'vs', logo: (ev.opponent || {}).logo || '', opp: (ev.opponent || {}).abbreviation || '',
     result: ev.gameResult || '',
@@ -2510,6 +2516,40 @@ function useLastGameLine(a, enabled) {
     return () => { dead = true; };
   }, [key]);
   return line;
+}
+
+// Home spotlight: this week's best lines across the roster. Loads each
+// player's gamelog once per session (four at a time), ranks by `pts`, and
+// re-ranks as results land. Empty until the first game loads or off-season.
+const fetchLastGame = (a) => {
+  const key = String(a.espnId);
+  if (LAST_GAME_CACHE[key] !== undefined) return Promise.resolve(LAST_GAME_CACHE[key]);
+  const league = a.level === 'NFL' ? 'nfl' : 'college-football';
+  return fetch(`https://site.web.api.espn.com/apis/common/v3/sports/football/${league}/athletes/${key}/gamelog`)
+    .then(r => r.json()).then(log => { LAST_GAME_CACHE[key] = buildLastGameLine(log); return LAST_GAME_CACHE[key]; })
+    .catch(() => { LAST_GAME_CACHE[key] = null; return null; });
+};
+function useTopPerformances(athletes, limit) {
+  const [tick, setTick] = useState(0);
+  const players = useMemo(() => athletes.filter(a => a.espnId && (a.level === 'NFL' || a.level === 'College')), [athletes]);
+  useEffect(() => {
+    let dead = false;
+    const queue = players.filter(a => LAST_GAME_CACHE[String(a.espnId)] === undefined);
+    if (!queue.length) return;
+    let i = 0, done = 0;
+    const next = () => {
+      if (dead || i >= queue.length) return;
+      const a = queue[i++];
+      fetchLastGame(a).finally(() => { done++; if (!dead && (done % 4 === 0 || done === queue.length)) setTick(t => t + 1); next(); });
+    };
+    for (let k = 0; k < 4; k++) next();
+    return () => { dead = true; };
+  }, [players]);
+  return useMemo(() => players
+    .map(a => ({ a, g: LAST_GAME_CACHE[String(a.espnId)] }))
+    .filter(x => x.g && x.g.pts > 0)
+    .sort((x, y) => y.g.pts - x.g.pts)
+    .slice(0, limit).map(x => x.a), [players, limit, tick]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 function SportsCard({ athlete: a, isMobile, onClick, showDepth, compact }) {
@@ -5893,9 +5933,11 @@ function SportsDashboard({ athletes, isMobile, onOpenAthlete, onGoRoster, onShow
   const personal = mineList.length > 0;
   const scoped = personal ? mineList : athletes;
   // Agents see their top 4 by reach; the house/admin view gets the roster-wide top 4.
-  const topClients = useMemo(
+  const byReach = useMemo(
     () => [...(personal ? mineList : athletes)].sort((a, b) => athleteReach(b) - athleteReach(a)).slice(0, personal ? 15 : 10),
     [personal, mineList, athletes]);
+  const topPerf = useTopPerformances(personal ? mineList : athletes, personal ? 15 : 10);
+  const topClients = topPerf.length >= 3 ? topPerf : byReach;
   const s = useMemo(() => {
     const levels = { 'NFL': 0, 'College': 0, 'High School': 0 };
     let ig = 0, tt = 0, x = 0, starters = 0, nflStarters = 0, collegeStarters = 0;
@@ -16026,8 +16068,10 @@ function App() {
   ) : null;
   // Level chips — always visible above the roster grid, multi-select.
   const sportsLevelBar = (
-    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", margin: isMobile ? "12px 16px 14px" : "0 0 14px" }}>
-      {ALL_LEVELS.map(l => levelChipBtn(sportsLevels.includes(l), l, () => toggleSportsLevel(l)))}
+    <div style={{ display: "flex", margin: isMobile ? "12px 16px 14px" : "0 0 14px" }}>
+      <Segmented value={sportsLevels.length === ALL_LEVELS.length ? 'all' : sportsLevels[0]}
+        options={[['all', 'All'], ...ALL_LEVELS.map(l => [l, l])]}
+        onChange={k => setSportsLevels(k === 'all' ? [...ALL_LEVELS] : [k])} />
     </div>
   );
 
@@ -16191,12 +16235,6 @@ function App() {
                   // lives in row 1 so it can never be pushed off-screen.
                   <div className="mh-hscroll" style={{ display: "flex", gap: 4, alignItems: "center", overflowX: "auto", margin: "0 -16px", padding: "0 16px" }}>
                     {domainToggle}
-                    {isAdmin && domain !== 'all' && (
-                      <button onClick={() => domain === 'sports' ? goSportsPage('home') : goMusicPage('home')} title="Home"
-                        style={{ background: G.surface, border: `1px solid ${G.surfaceBorder}`, borderRadius: 10, padding: "8px 9px", cursor: "pointer", color: G.textSecondary, display: "flex", alignItems: "center", flexShrink: 0 }}>
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M3 12l9-9 9 9M5 10v10a1 1 0 001 1h4v-6h4v6h4a1 1 0 001-1V10" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
-                      </button>
-                    )}
                     {domain !== 'all' && viewFilter}
                     {domain !== 'all' && <ClientSortDropdown clientSort={clientSort} setClientSort={setClientSort} compact domain={domain} />}
                     {domain !== 'all' && viewToggle}
