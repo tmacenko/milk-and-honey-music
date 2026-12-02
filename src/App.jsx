@@ -13991,22 +13991,33 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
       </div>
       {(() => {
         const levelKey = levels.length === 2 ? 'all' : levels[0];
-        const switches = (<>
-          <Segmented value={mode} options={[['contracts', 'Contracts'], ['payouts', 'Payouts']]} onChange={setMode} />
-          {mode === 'payouts' && <Segmented value={payScope} options={[['upcoming', 'Upcoming'], ['paid', 'Paid']]} onChange={setPayScope} />}
-          <Segmented value={levelKey} options={[['all', 'All'], ['NFL', 'NFL'], ['College', 'College']]} onChange={k => setLevels(k === 'all' ? ['NFL', 'College'] : [k])} />
-          <FilterMenu compact={isMobile} sections={sections} active={filterActive} label={filterLabel}
-            onAll={() => { setAgent('All'); setSide('All'); setGroup('All'); setTeam('All'); }} />
-        </>);
+        const setLevelKey = k => setLevels(k === 'all' ? ['NFL', 'College'] : [k]);
+        // Phones fold the level switch into the filter menu so nothing scrolls off.
+        const levelSection = { id: 'level', title: 'Level', value: levelKey === 'all' ? 'All' : levelKey,
+          rows: [['all', 'All levels'], ['NFL', 'NFL'], ['College', 'College']].map(([k, l]) => ({ on: levelKey === k, label: l, onClick: () => setLevelKey(k) })) };
+        const modeSwitch = <Segmented value={mode} options={[['contracts', 'Contracts'], ['payouts', 'Payouts']]} onChange={setMode} />;
+        const scopeSwitch = mode === 'payouts' && <Segmented value={payScope} options={[['upcoming', 'Upcoming'], ['paid', 'Paid']]} onChange={setPayScope} />;
+        const filter = <FilterMenu compact={isMobile} sections={isMobile ? [levelSection, ...sections] : sections}
+          active={filterActive || (isMobile && levelKey !== 'all')}
+          label={[isMobile && levelKey !== 'all' ? levelKey : null, filterLabel !== 'All' ? filterLabel : null].filter(Boolean).join(', ') || 'All'}
+          onAll={() => { setAgent('All'); setSide('All'); setGroup('All'); setTeam('All'); if (isMobile) setLevelKey('all'); }} />;
         const yearPick = <ControlSelect value={String(year)} onChange={v => setYear(parseInt(v, 10))} title="Season" options={[...years].reverse().map(y => [String(y), String(y)])} />;
         const search = <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search" aria-label="Search contracts"
           style={{ ...CONTROL, padding: "0 12px", outline: "none", width: isMobile ? "100%" : 200 }} />;
+        const switches = (<>
+          {modeSwitch}{scopeSwitch}
+          <Segmented value={levelKey} options={[['all', 'All'], ['NFL', 'NFL'], ['College', 'College']]} onChange={setLevelKey} />
+          {filter}
+        </>);
         return isMobile ? (
-          <div style={{ marginBottom: 14 }}>
-            <div className="mh-hscroll" style={{ display: "flex", gap: 8, alignItems: "center", overflowX: "auto", margin: "0 -16px", padding: "0 16px 8px" }}>
-              {switches}
+          <div style={{ marginBottom: 14, display: "grid", gap: 8 }}>
+            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              {modeSwitch}
+              <div style={{ flex: 1 }} />
+              {filter}
             </div>
             <div style={{ display: "flex", gap: 8 }}>
+              {scopeSwitch}
               <div style={{ flex: 1, minWidth: 0 }}>{search}</div>
               {yearPick}
             </div>
