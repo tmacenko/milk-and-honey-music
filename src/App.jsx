@@ -2641,13 +2641,7 @@ function Rank247Chip({ name, position }) {
   ].filter(Boolean);
   if (!chips.length) return null;
   return (
-    <>
-      {chips.map(([c, t]) => (
-        <span key={c} title={t} style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", color: G.green, background: G.greenSubtle, border: `1px solid ${G.greenBorder}`, borderRadius: 7, padding: "3px 9px", whiteSpace: "nowrap" }}>
-          {c}
-        </span>
-      ))}
-    </>
+    <span title={src} style={{ fontSize: 13, color: G.textSecondary, whiteSpace: "nowrap" }}>{chips.map(([c]) => c).join('  ·  ')}</span>
   );
 }
 
@@ -4003,7 +3997,7 @@ function SportsDetail({ athlete: a, isMobile, hideContact, companyView, user, fr
             <div style={{ flex: 1, minWidth: 0, paddingBottom: 4 }}>
               {/* Name + Contact button on one line (mirrors the music detail page). */}
               <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
-                <h1 style={{ fontSize: isMobile ? 28 : 38, fontWeight: 800, color: banner ? "#fff" : G.text, letterSpacing: "-0.03em", margin: 0, lineHeight: 1.05, flex: 1, minWidth: 0 }}>{a.name}</h1>
+                <h1 style={{ fontSize: isMobile ? 24 : 32, fontWeight: 800, color: banner ? "#fff" : G.text, letterSpacing: "-0.03em", margin: 0, lineHeight: 1.05, flex: 1, minWidth: 0 }}>{a.name}</h1>
                 {!hideContact && (
                   <a href={`mailto:marketing@milkhoneysports.com?subject=${encodeURIComponent('Partnership inquiry — ' + a.name)}`}
                     style={{ display: "flex", alignItems: "center", gap: 7, background: G.greenSubtle, border: `1.5px solid ${G.green}`, borderRadius: 10, padding: isMobile ? "8px 10px" : "9px 14px", textDecoration: "none", flexShrink: 0, marginTop: 4 }}>
@@ -4028,8 +4022,8 @@ function SportsDetail({ athlete: a, isMobile, hideContact, companyView, user, fr
                 )}
                 {companyView && a.level === 'High School' && <Rank247Chip name={a.name} position={a.position} />}
               </div>
-              {/* Company view keeps the icons but the counts live in the socials module below. */}
-              {socialBtns.length > 0 && (
+              {/* Public view only — staff have the Socials card. */}
+              {!companyView && socialBtns.length > 0 && (
                 <div style={{ display: "flex", gap: isMobile ? 16 : 24, marginTop: 13, alignItems: "center", flexWrap: "wrap" }}>
                   {socialBtns.map((b, i) => (
                     <a key={i} href={b.url} target="_blank" rel="noopener noreferrer" style={{ display: "flex", alignItems: "center", gap: 7, color: banner ? "#fff" : G.text, textDecoration: "none", transition: "opacity 0.15s" }} onMouseEnter={e => e.currentTarget.style.opacity = 0.65} onMouseLeave={e => e.currentTarget.style.opacity = 1}>
@@ -16161,7 +16155,7 @@ function App() {
                   onPdf={() => domain === 'sports' ? downloadAthletePdf(selected) : downloadClientPdf(selected)}
                   isAdmin={isAdmin} linkUrl={shareDetailUrl} linkLoading={shareDetailLoading}
                   onLink={generateDetailShareLink} onClearLink={() => setShareDetailUrl(null)} />}
-                {authBtn}
+                {!isAdmin && authBtn}
                 {isAdmin && selected && canEditSide(domain) && <button onClick={() => domain === 'sports' ? setEditingAthlete(selected) : setEditing(selected)} style={{ background: G.surfaceRaised, color: G.text, border: `1px solid ${G.surfaceBorder}`, borderRadius: 10, padding: "8px 18px", fontWeight: 600, fontSize: 13, cursor: "pointer", fontFamily: ff }}>Edit</button>}
                 <button onClick={() => setView('roster')} style={{ background: G.surfaceRaised, color: G.textSecondary, border: `1px solid ${G.surfaceBorder}`, borderRadius: 10, padding: "8px 12px", fontWeight: 600, fontSize: 14, cursor: "pointer", fontFamily: ff }}>✕</button>
               </>
