@@ -2672,6 +2672,26 @@ function DocsModule({ person, kind }) {
       .catch(e => setErr(e.message));
   }, [person, kind]);
   useEffect(() => { setData(null); setErr(''); load(); }, [load]);
+  // Files uploaded before the subfolders existed sit loose at the root. Sort
+  // them once, on sight: contract files (by id) → Contracts, brand-deal files
+  // → Marketing, the rest → Miscellaneous. Skipped if the records can't load.
+  const sorted = useRef(false);
+  useEffect(() => {
+    if (!data || !data.loose?.length || sorted.current) return;
+    sorted.current = true;
+    (async () => {
+      try {
+        const ids = (d) => { const i = d.headers.indexOf('fileId'); return d.rows.map(r => String(r.cells[i] || '')).filter(Boolean); };
+        let contracts = [], marketing = [];
+        if (kind === 'sports') {
+          const [ct, bd] = await Promise.all([fetchAdminTab('contracts'), fetchAdminTab('branddeals')]);
+          contracts = ids(ct); marketing = ids(bd);
+        }
+        const r = await (await fetch('/api/box', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'organize', person, kind, contracts, marketing }) })).json();
+        if (r.success) load();
+      } catch { /* leave them under Other */ }
+    })();
+  }, [data, person, kind, load]);
   const uploadFiles = async (files, sub) => {
     if (!data || !files?.length || busy) return;
     setBusy(true);
