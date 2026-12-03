@@ -13498,14 +13498,34 @@ function ContractModal({ athletes, athlete, user, isMobile, onClose, onSaved }) 
   const addRow = (k, r) => patch(cur.id, it => ({ form: { ...it.form, [k]: [...it.form[k], r] } }));
   const delRow = (k, i) => patch(cur.id, it => ({ form: { ...it.form, [k]: it.form[k].filter((_, j) => j !== i) } }));
   const matches = useMemo(() => { const s = aq.trim().toLowerCase(); return s ? athletes.filter(a => a.name.toLowerCase().includes(s)).slice(0, 8) : []; }, [aq, athletes]);
+  // Small payloads go in one request; anything over Vercel's ~4.5MB body cap
+  // is sliced and sent piece by piece (the server stitches it back together).
+  const PIECE = 3e6, INLINE = 4e6;
+  const postJson = async (url, obj) => {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(obj) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || d.error) throw new Error(d.error || (r.status === 413 ? 'Too large to read automatically (over 32MB).' : 'Read failed'));
+    return d;
+  };
   const readFiles = async (e) => {
     try {
       const parts = [];
       for (const fl of e.files) parts.push(await contractFilePart(fl));
-      if (parts.reduce((t, x) => t + x.data.length, 0) > 4.3e6) throw new Error('Too large to read automatically.');
-      const r = await fetch('/api/contract-parse', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ files: parts, name: e.files[0].name }) });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok || d.error) throw new Error(d.error || 'Read failed');
+      const payload = JSON.stringify({ files: parts });
+      if (payload.length > 45e6) throw new Error('Too large to read automatically (Claude reads PDFs up to 32MB and 100 pages).');
+      let d;
+      if (payload.length <= INLINE) {
+        d = await postJson('/api/contract-parse', { files: parts, name: e.files[0].name });
+      } else {
+        const id = Array.from(crypto.getRandomValues(new Uint8Array(12))).map(b => b.toString(16).padStart(2, '0')).join('');
+        const n = Math.ceil(payload.length / PIECE);
+        for (let i = 0; i < n; i++) {
+          patch(e.id, { msg: `Uploading… ${Math.round((i / n) * 100)}%` });
+          await postJson('/api/contract-parse?op=chunk', { id, i, data: payload.slice(i * PIECE, (i + 1) * PIECE) });
+        }
+        patch(e.id, { msg: 'Reading contract…' });
+        d = await postJson('/api/contract-parse?op=parse', { id, n, name: e.files[0].name });
+      }
       const t = d.terms || {};
       const found = athlete || matchAthlete(athletes, t.athlete);
       patch(e.id, it => ({
@@ -13624,7 +13644,7 @@ function ContractModal({ athletes, athlete, user, isMobile, onClose, onSaved }) 
           <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", background: G.surfaceRaised, borderRadius: 10 }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 13, fontWeight: 600, color: G.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cur.files?.length ? (cur.files.length > 1 ? `${cur.files[0].name} +${cur.files.length - 1} more` : cur.files[0].name) : 'No file — terms entered by hand'}</div>
-              <div style={{ fontSize: 11.5, color: statusColor, marginTop: 2 }}>{cur.saved ? 'Saved.' : reading ? 'Reading contract…' : cur.msg || (cur.files?.length ? 'Check the terms, then save.' : '')}</div>
+              <div style={{ fontSize: 11.5, color: statusColor, marginTop: 2 }}>{cur.saved ? 'Saved.' : reading ? (cur.msg || 'Reading contract…') : cur.msg || (cur.files?.length ? 'Check the terms, then save.' : '')}</div>
             </div>
             {items.length === 1 && !athlete && <button onClick={() => fileRef.current?.click()} style={{ ...ghost, padding: "6px 10px", fontSize: 12.5 }}>+ Add PDF</button>}
           </div>

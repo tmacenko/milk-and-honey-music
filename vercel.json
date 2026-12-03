@@ -30,7 +30,7 @@
       "maxDuration": 60
     },
     "api/contract-parse.js": {
-      "maxDuration": 120
+      "maxDuration": 300
     },
     "api/box.js": {
       "maxDuration": 60
