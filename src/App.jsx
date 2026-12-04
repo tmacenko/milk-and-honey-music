@@ -13218,30 +13218,31 @@ const fmtPeriod = (t) => String(t || '').replace(/(\d{4}-\d{2}-\d{2})\s*(?:to|-|
 const termText = (x) => x.start && x.end ? `${fmtDay(x.start)} – ${fmtDay(x.end)}` : x.end ? `Through ${fmtDay(x.end)}` : x.start ? `From ${fmtDay(x.start)}` : String(x.year || '');
 const jsonArr = (s) => { try { const v = JSON.parse(s); return Array.isArray(v) ? v : []; } catch { return []; } };
 const numIn = (v) => Number(String(v == null ? '' : v).replace(/[^0-9.]/g, '')) || 0;
-// Seasons an agreement covers. College years run July–June: a payment's
-// season comes from the start of the period it covers (fallback: its date).
-// Deals longer than a year spread across seasons with each season's own
-// scheduled money; everything else sits under its Year as before.
+// Seasons an agreement covers: the number of years it runs (rounded, so a
+// 13-month deal is one season) with each season labelled Year, Year+1, …
+// Each payment lands in the season holding the start of the period it covers
+// (fallback: its date; undated → the first season). Deals of about a year
+// sit under their Year as before.
 const MONTH_ABBR = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-const seasonOf = (y, m) => (m >= 7 ? y : y - 1);
-function payoutSeason(p) {
+function periodStart(p) {
   const per = String(p.period || '').toLowerCase();
-  const m = per.match(/^([a-z]{3})[a-z]*\.?\s+\d{1,2}(?:,?\s*(\d{4}))?/), years = per.match(/\d{4}/g);
-  if (m && MONTH_ABBR.includes(m[1]) && years) return seasonOf(parseInt(m[2] || years[0], 10), MONTH_ABBR.indexOf(m[1]) + 1);
-  if (p.date) return seasonOf(parseInt(p.date.slice(0, 4), 10), parseInt(p.date.slice(5, 7), 10));
-  return null;
+  const m = per.match(/^([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?:,?\s*(\d{4}))?/), years = per.match(/\d{4}/g);
+  if (m && MONTH_ABBR.includes(m[1]) && years) return Date.UTC(parseInt(m[3] || years[0], 10), MONTH_ABBR.indexOf(m[1]), parseInt(m[2], 10));
+  return p.date ? Date.parse(p.date) : null;
 }
 function agreementSeasons(x) {
-  const days = x.start && x.end ? (Date.parse(x.end) - Date.parse(x.start)) / 864e5 : 0;
-  if (!(days > 366)) return [{ season: x.year, amount: x.guaranteed, max: x.max }];
-  const first = seasonOf(+x.start.slice(0, 4), +x.start.slice(5, 7));
-  const endD = new Date(Date.parse(x.end) - 864e5);
-  const last = Math.max(first, seasonOf(endD.getUTCFullYear(), endD.getUTCMonth() + 1));
-  const seasons = []; for (let y = first; y <= last && seasons.length < 6; y++) seasons.push(y);
-  const by = Object.fromEntries(seasons.map(y => [y, 0])); let placed = 0;
-  x.payouts.forEach(p => { const y = payoutSeason(p); if (y != null && y in by) { by[y] += p.amount; placed += p.amount; } });
-  const n = seasons.length, inc = (x.max - x.guaranteed) / n;
-  return seasons.map(y => { const amount = placed ? by[y] : x.guaranteed / n; return { season: y, amount, max: amount + inc }; });
+  const t0 = x.start ? Date.parse(x.start) : NaN, t1 = x.end ? Date.parse(x.end) : NaN;
+  const days = t0 && t1 ? (t1 - t0) / 864e5 : 0;
+  const n = Math.min(6, Math.max(1, Math.round(days / 365.25)));
+  if (n === 1) return [{ season: x.year, amount: x.guaranteed, max: x.max }];
+  const by = Array(n).fill(0); let placed = 0;
+  x.payouts.forEach(p => {
+    const ts = periodStart(p);
+    const k = ts == null ? 0 : Math.min(n - 1, Math.max(0, Math.floor((ts - t0) / ((t1 - t0) / n))));
+    by[k] += p.amount; placed += p.amount;
+  });
+  const inc = (x.max - x.guaranteed) / n;
+  return by.map((amt, k) => { const amount = placed ? amt : x.guaranteed / n; return { season: x.year + k, amount, max: amount + inc }; });
 }
 function parseAgreements(tabData) {
   if (!tabData) return [];
