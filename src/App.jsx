@@ -13213,6 +13213,31 @@ const fmtPeriod = (t) => String(t || '').replace(/(\d{4}-\d{2}-\d{2})\s*(?:to|-|
 const termText = (x) => x.start && x.end ? `${fmtDay(x.start)} – ${fmtDay(x.end)}` : x.end ? `Through ${fmtDay(x.end)}` : x.start ? `From ${fmtDay(x.start)}` : String(x.year || '');
 const jsonArr = (s) => { try { const v = JSON.parse(s); return Array.isArray(v) ? v : []; } catch { return []; } };
 const numIn = (v) => Number(String(v == null ? '' : v).replace(/[^0-9.]/g, '')) || 0;
+// Seasons an agreement covers. College years run July–June: a payment's
+// season comes from the start of the period it covers (fallback: its date).
+// Deals longer than a year spread across seasons with each season's own
+// scheduled money; everything else sits under its Year as before.
+const MONTH_ABBR = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const seasonOf = (y, m) => (m >= 7 ? y : y - 1);
+function payoutSeason(p) {
+  const per = String(p.period || '').toLowerCase();
+  const m = per.match(/^([a-z]{3})[a-z]*\.?\s+\d{1,2}(?:,?\s*(\d{4}))?/), years = per.match(/\d{4}/g);
+  if (m && MONTH_ABBR.includes(m[1]) && years) return seasonOf(parseInt(m[2] || years[0], 10), MONTH_ABBR.indexOf(m[1]) + 1);
+  if (p.date) return seasonOf(parseInt(p.date.slice(0, 4), 10), parseInt(p.date.slice(5, 7), 10));
+  return null;
+}
+function agreementSeasons(x) {
+  const days = x.start && x.end ? (Date.parse(x.end) - Date.parse(x.start)) / 864e5 : 0;
+  if (!(days > 366)) return [{ season: x.year, amount: x.guaranteed, max: x.max }];
+  const first = seasonOf(+x.start.slice(0, 4), +x.start.slice(5, 7));
+  const endD = new Date(Date.parse(x.end) - 864e5);
+  const last = Math.max(first, seasonOf(endD.getUTCFullYear(), endD.getUTCMonth() + 1));
+  const seasons = []; for (let y = first; y <= last && seasons.length < 6; y++) seasons.push(y);
+  const by = Object.fromEntries(seasons.map(y => [y, 0])); let placed = 0;
+  x.payouts.forEach(p => { const y = payoutSeason(p); if (y != null && y in by) { by[y] += p.amount; placed += p.amount; } });
+  const n = seasons.length, inc = (x.max - x.guaranteed) / n;
+  return seasons.map(y => { const amount = placed ? by[y] : x.guaranteed / n; return { season: y, amount, max: amount + inc }; });
+}
 function parseAgreements(tabData) {
   if (!tabData) return [];
   const ix = (n) => tabData.headers.findIndex(h => String(h).trim().toLowerCase() === n.toLowerCase());
@@ -13831,12 +13856,12 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
   const agreements = useMemo(() => parseAgreements(tab.data), [tab.data]);
   const manualSeason = (a) => parseInt(a.contractSeason, 10) || nflSeasonGuess();
   const manualSeasons = useMemo(() => athletes.filter(a => a.contractYearly && a.level !== 'NFL').map(manualSeason), [athletes]);
-  const years = useMemo(() => { const s = new Set([...agreements.map(x => x.year).filter(Boolean), ...agreements.flatMap(x => x.payouts.map(p => parseInt(p.date, 10))).filter(Boolean), ...manualSeasons]); s.add(new Date().getFullYear()); s.add(nflSeasonGuess()); return [...s].sort(); }, [agreements, manualSeasons]);
+  const years = useMemo(() => { const s = new Set([...agreements.flatMap(x => agreementSeasons(x).map(z => z.season)).filter(Boolean), ...agreements.flatMap(x => x.payouts.map(p => parseInt(p.date, 10))).filter(Boolean), ...manualSeasons]); s.add(new Date().getFullYear()); s.add(nflSeasonGuess()); return [...s].sort(); }, [agreements, manualSeasons]);
   // Auto: the NFL season while NFL is shown; otherwise this year if it has
   // agreements, else the next year that does, else the latest one on file.
   const year = yearPick || (() => {
     if (levels.includes('NFL')) return nflSeasonGuess();
-    const now = nflSeasonGuess(), have = new Set([...agreements.map(x => x.year), ...manualSeasons]);
+    const now = nflSeasonGuess(), have = new Set([...agreements.flatMap(x => agreementSeasons(x).map(z => z.season)), ...manualSeasons]);
     if (have.has(now)) return now;
     const later = years.find(y => y > now && have.has(y));
     return later || (have.size ? Math.max(...have) : now);
@@ -13853,21 +13878,27 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
   // figure on the client record (high schoolers with a signed deal sit under
   // College — that's where the money lands).
   const byName = useMemo(() => Object.fromEntries(athletes.map(a => [a.name.toLowerCase(), a])), [athletes]);
-  const agreementRows = (ags) => {
+  // Rows for one season (y) carry that season's share of each agreement;
+  // y = null takes every agreement whole.
+  const agreementRows = (ags, y) => {
     const agBy = {};
-    ags.forEach(x => { const k = x.player.toLowerCase(); (agBy[k] = agBy[k] || []).push(x); });
+    ags.forEach(x => {
+      const share = y == null ? { amount: x.guaranteed, max: x.max } : agreementSeasons(x).find(s => s.season === y);
+      if (!share) return;
+      const k = x.player.toLowerCase(); (agBy[k] = agBy[k] || []).push({ ...x, share });
+    });
     return Object.entries(agBy).map(([k, list]) => {
       const a = byName[k] || { name: list[0].player, level: list[0].level || 'College', position: '', college: '' };
       return {
         a, key: `ag-${k}`, agreements: list,
-        yearly: list.reduce((s, x) => s + x.guaranteed, 0), max: list.reduce((s, x) => s + x.max, 0),
+        yearly: list.reduce((s, x) => s + x.share.amount, 0), max: list.reduce((s, x) => s + x.share.max, 0),
         team: a.nflTeam || a.college || a.committedTo || '', levelFilter: a.level === 'NFL' ? 'NFL' : 'College',
         terms: [...new Set(list.map(x => x.type))].join(' + '),
       };
     });
   };
   const deals = useMemo(() => {
-    const out = agreementRows(agreements.filter(x => x.year === year));
+    const out = agreementRows(agreements, year);
     const has = new Set(out.map(d => d.a.name.toLowerCase()));
     athletes.forEach(a => {
       if (has.has(a.name.toLowerCase())) return;
@@ -13909,7 +13940,7 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
   // Payouts go by the calendar year of each payment date (an undated payment
   // sits with its agreement's season), across every agreement — a 2027 deal's
   // January 2028 check shows under 2028. Contracts view keeps the season.
-  const allAgreementRows = useMemo(() => agreementRows(agreements), [agreements, byName]); // eslint-disable-line react-hooks/exhaustive-deps
+  const allAgreementRows = useMemo(() => agreementRows(agreements, null), [agreements, byName]); // eslint-disable-line react-hooks/exhaustive-deps
   const payouts = useMemo(() => allAgreementRows.filter(passes)
     .flatMap(d => d.agreements.flatMap(x => x.payouts.map((p, i) => ({ d, x, p, i }))))
     .filter(r => (r.p.date ? r.p.date.slice(0, 4) : String(r.x.year)) === String(year))
