@@ -869,8 +869,10 @@ module.exports = async (req, res) => {
       // Players with no Spotrac link yet (practice-squad signings never reach
       // the team contracts table): look them up on Spotrac search and keep
       // the link when exactly one NFL player matches the name.
-      const discoverUrl = async (name) => {
-        const url = `https://www.spotrac.com/search?q=${encodeURIComponent(name)}&type=players`;
+      const discoverUrl = async (name, team) => {
+        // Search without a suffix ("James Proche II" → "James Proche"): Spotrac lists the plain name.
+        const q = String(name).replace(/\b(jr|sr|ii|iii|iv|v)\b\.?/gi, '').replace(/\s+/g, ' ').trim();
+        const url = `https://www.spotrac.com/search?q=${encodeURIComponent(q)}&type=players`;
         let html;
         try { html = await fetchText(url); } catch { html = await fetchText(url, true); }
         const clean = (t) => String(t).replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').replace(/\s+/g, ' ').trim();
@@ -878,19 +880,31 @@ module.exports = async (req, res) => {
         const hits = [];
         for (const m of html.matchAll(/<a[^>]*class="[^"]*\bsr-result\b[^"]*"[^>]*href="([^"]*redirect\/player\/(\d+)[^"]*)"[^>]*>([\s\S]*?)<\/a>/g)) {
           if (!/sr-league-chip"[^>]*>\s*NFL\s*</.test(m[3])) continue;
-          hits.push({ id: m[2], name: clean((m[3].match(/<strong>([\s\S]*?)<\/strong>/) || [])[1] || '') });
+          const sub = clean((m[3].match(/<small>([\s\S]*?)<\/small>/) || [])[1] || ''); // "Wide Receiver · Tennessee Titans"
+          hits.push({ id: m[2], name: clean((m[3].match(/<strong>([\s\S]*?)<\/strong>/) || [])[1] || ''), team: (sub.split('·')[1] || '').trim() });
         }
+        // Same surname (hyphenated forms count: "Moreno-Cropper" ~ "Cropper")
+        // and first initial; when we know the team it must match too — two
+        // NFL players can share a name (Jalen Cropper, DAL vs. our Saints WR).
         const want = toks(name);
-        const exact = hits.filter(h => nameKey(h.name) === nameKey(name) || toks(h.name).join(' ') === want.join(' '));
-        const loose = hits.filter(h => { const t = toks(h.name); return t.length >= 2 && want.length >= 2 && t[t.length - 1] === want[want.length - 1] && t[0][0] === want[0][0]; });
-        const pick = exact.length === 1 ? exact[0] : loose.length === 1 ? loose[0] : null;
+        const sameName = (h) => { const t = toks(h.name); if (t.length < 2 || want.length < 2) return false; const a = t[t.length - 1], b = want[want.length - 1]; return (a === b || a.endsWith(b) || b.endsWith(a)) && t[0][0] === want[0][0]; };
+        const teamKey = (t) => String(t || '').toLowerCase().replace(/[^a-z]/g, '');
+        const ours = teamKey(team);
+        const cands = hits.filter(h => sameName(h) && (!ours || teamKey(h.team) === ours));
+        const pick = cands.length === 1 ? cands[0] : null;
         return pick ? `https://www.spotrac.com/redirect/player/${pick.id}` : '';
       };
-      const onNfl = (p) => !/free agent|retired|inactive|cfl|ufl|xfl/i.test(String(p['Team'] || '')) && String(p['Team'] || '').trim();
+      // On an NFL roster (incl. practice squad) by the sheet's Team, or by ESPN's when the sheet's is blank.
+      const tmColC = autoIdx('espnTeam');
+      const teamOf = (p) => {
+        const k = nameKey(p['Name']), ar = appRowByKey[k] ? autoRows[appRowByKey[k] - 1] : null;
+        return String(p['Team'] || '').trim() || espnTeamNow[k] || (ar && tmColC >= 0 ? String(ar[tmColC] || '').trim() : '');
+      };
+      const onNfl = (p) => { const team = teamOf(p); return team && !/free agent|retired|inactive|cfl|ufl|xfl/i.test(team); };
       const cashTasks = nflPlayers.filter(p => urlOf(p['Name']) || onNfl(p)).map(p => async () => {
         let url = urlOf(p['Name']), foundUrl = false;
         try {
-          if (!url) { url = await discoverUrl(p['Name']); foundUrl = !!url; if (!url) { cash.errors.push(`${p['Name']}: not found on Spotrac search`); return; } }
+          if (!url) { url = await discoverUrl(p['Name'], teamOf(p)); foundUrl = !!url; if (!url) { cash.errors.push(`${p['Name']}: not found on Spotrac search`); return; } }
           let html;
           try { html = await fetchText(url); } catch { html = await fetchText(url, true); }
           cash.fetched++;
