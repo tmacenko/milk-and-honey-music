@@ -3364,7 +3364,7 @@ function ClientDealTab({ a, isMobile, pad, user, onSaved }) {
   const agYear = agMine.length ? agMine[0].year : 0;
   const agCur = agMine.filter(x => x.year === agYear);
   const agMax = agCur.reduce((s, x) => s + x.max, 0);
-  const [cModal, setCModal] = useState(false);
+  const [cModal, setCModal] = useState(null); // {} = add, { replace } = edit
   const [edit, setEdit] = useState(false);
   const [saved, setSaved] = useState(false);
   const agPayouts = agCur.flatMap(x => x.payouts.map(p => ({ ...p, party: x.party }))).sort((x, y) => (x.date || '9999').localeCompare(y.date || '9999'));
@@ -3404,18 +3404,18 @@ function ClientDealTab({ a, isMobile, pad, user, onSaved }) {
     <div style={{ padding: `24px ${pad}px 32px`, display: "flex", flexDirection: "column", gap: 20, background: G.bg, ...REVEAL }}>
       <StatStrip items={tiles} isMobile={isMobile} />
       <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 2fr) minmax(0, 1fr)", gap: 20, alignItems: "start" }}>
-        <Panel title="Agreements" action={<button onClick={() => setCModal(true)} style={GHOST_BTN}>+ Add</button>}>
+        <Panel title="Agreements" action={<button onClick={() => setCModal({})} style={GHOST_BTN}>+ Add</button>}>
           {agMine.length === 0 ? <div style={{ fontSize: 13, color: G.textTertiary }}>None yet.</div>
             : years.map((y, i) => (
               <div key={y} style={{ marginTop: i ? 16 : 0 }}>
                 {years.length > 1 && <div style={{ ...EYEBROW, color: G.textSecondary, marginBottom: 8 }}>{y} · {usd(agMine.filter(x => x.year === y).reduce((s, x) => s + x.guaranteed, 0))}</div>}
-                <AgreementList items={agMine.filter(x => x.year === y)} onChanged={() => ctab.reload()} isMobile={isMobile} />
+                <AgreementList items={agMine.filter(x => x.year === y)} onChanged={() => ctab.reload()} isMobile={isMobile} onEdit={x => setCModal({ replace: x })} />
               </div>
             ))}
         </Panel>
         {p && px && <PxValueCard p={p} data={px} isMobile={isMobile} fitsOnly />}
       </div>
-      {cModal && <ContractModal athletes={[]} athlete={a} user={user} isMobile={isMobile} onClose={() => setCModal(false)} onSaved={() => ctab.reload()} />}
+      {cModal && <ContractModal key={cModal.replace ? cModal.replace.row : 'new'} athletes={[]} athlete={a} replace={cModal.replace} user={user} isMobile={isMobile} onClose={() => setCModal(null)} onSaved={() => ctab.reload()} />}
     </div>
   );
 }
@@ -13508,9 +13508,17 @@ async function contractFilePart(fl) {
   throw new Error(/\.doc$/i.test(name) ? `Save ${name} as PDF or .docx to read it automatically.` : `${name} can't be read automatically.`);
 }
 
-function ContractModal({ athletes, athlete, user, isMobile, onClose, onSaved }) {
+// `replace`: an existing agreement row — the form opens on its terms, a new
+// file read here overwrites them, and Save updates that row (paid marks on
+// unchanged payouts survive; the old Box file stays).
+function ContractModal({ athletes, athlete, user, isMobile, onClose, onSaved, replace }) {
   const blank = () => ({ type: 'NIL', party: '', year: String(new Date().getFullYear()), start: '', end: '', guaranteed: '', notes: '', incentives: [], payouts: [] });
-  const [items, setItems] = useState([]); // { id, file, status: reading|done|manual, msg, pick, form, saved }
+  const fromAgreement = (x) => ({
+    type: x.type, party: x.party, year: String(x.year || new Date().getFullYear()), start: x.start, end: x.end, guaranteed: x.guaranteed ? String(x.guaranteed) : '', notes: x.notes || '',
+    incentives: x.incentives.map(i => ({ label: i.label, amount: i.amount ? String(i.amount) : '' })),
+    payouts: x.payouts.map(q => ({ date: q.date, period: q.period, amount: q.amount ? String(q.amount) : '' })),
+  });
+  const [items, setItems] = useState(() => replace ? [{ id: 'replace', files: [], status: 'manual', msg: 'Edit the terms, or add the new contract to read it.', pick: athlete || null, form: fromAgreement(replace), saved: false }] : []); // { id, file, status: reading|done|manual, msg, pick, form, saved }
   const [idx, setIdx] = useState(0);
   const [aq, setAq] = useState('');
   const [busy, setBusy] = useState(false);
@@ -13572,6 +13580,12 @@ function ContractModal({ athletes, athlete, user, isMobile, onClose, onSaved }) 
     const list = [...(fls || [])].filter(Boolean);
     if (!list.length) return;
     const images = list.filter(fl => contractKind(fl) === 'image'), docs = list.filter(fl => contractKind(fl) !== 'image');
+    if (replace) {
+      const files = docs.length ? [docs[0]] : images;
+      patch('replace', { files, status: 'reading', msg: '' });
+      readFiles({ id: 'replace', files });
+      return;
+    }
     const mk = (files) => ({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, files, status: 'reading', msg: '', pick: athlete || null, form: blank(), saved: false });
     const entries = [...docs.map(fl => mk([fl])), ...(images.length ? [mk(images)] : [])];
     setItems(prev => [...prev, ...entries]);
@@ -13615,14 +13629,17 @@ function ContractModal({ athletes, athlete, user, isMobile, onClose, onSaved }) 
         const up = await r.json().catch(() => ({}));
         if (!fileId) { fileId = String(up?.entries?.[0]?.id || ''); fileName = files.length > 1 ? `${file.name} +${files.length - 1} more` : file.name; }
         }
-      }
-      await postTab({ action: 'tab-append', tab: 'contracts', values: {
+      } else if (replace) { fileId = replace.fileId; fileName = replace.fileName; }
+      const wasPaid = (replace ? replace.payouts : []).filter(q => q.paid);
+      const values = {
         player: pick.name, level: pick.level || '', type: f.type, party: f.party.trim(), year: parseInt(f.year, 10) || new Date().getFullYear(),
         start: f.start, end: f.end, guaranteed: gtd,
         incentives: JSON.stringify(f.incentives.filter(x => x.label.trim() || numIn(x.amount)).map(x => ({ label: x.label.trim(), amount: numIn(x.amount) }))),
-        payouts: JSON.stringify(f.payouts.filter(x => x.date || x.period.trim() || numIn(x.amount)).map(x => ({ date: isoDay(x.date), period: x.period.trim(), amount: numIn(x.amount), paid: false }))),
-        fileId, fileName, notes: f.notes.trim(), createdBy: String(user?.name || '').trim(), createdAt: new Date().toISOString().slice(0, 10),
-      } });
+        payouts: JSON.stringify(f.payouts.filter(x => x.date || x.period.trim() || numIn(x.amount)).map(x => ({ date: isoDay(x.date), period: x.period.trim(), amount: numIn(x.amount), paid: wasPaid.some(q => q.date === isoDay(x.date) && q.amount === numIn(x.amount)) }))),
+        fileId, fileName, notes: f.notes.trim(),
+      };
+      if (replace) await postTab({ action: 'tab-update', tab: 'contracts', row: replace.row, values });
+      else await postTab({ action: 'tab-append', tab: 'contracts', values: { ...values, createdBy: String(user?.name || '').trim(), createdAt: new Date().toISOString().slice(0, 10) } });
       patch(cur.id, { saved: true });
       onSaved && onSaved();
       advance();
@@ -13647,7 +13664,7 @@ function ContractModal({ athletes, athlete, user, isMobile, onClose, onSaved }) 
     <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: isMobile ? "flex-end" : "center", justifyContent: "center", zIndex: 2000, padding: isMobile ? 0 : 20 }}>
       <div onClick={e => e.stopPropagation()} style={{ background: G.surface, border: `1px solid ${G.cardBorder}`, borderRadius: isMobile ? "16px 16px 0 0" : 16, boxShadow: G.shadowLg, width: isMobile ? "100%" : 600, maxHeight: isMobile ? "92vh" : "90vh", overflowY: "auto", padding: 20, display: "flex", flexDirection: "column", gap: 16 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <div style={{ fontSize: 17, fontWeight: 800, letterSpacing: "-0.02em", color: G.text }}>{athlete ? `Add contract · ${athlete.name}` : 'Upload contracts'}</div>
+          <div style={{ fontSize: 17, fontWeight: 800, letterSpacing: "-0.02em", color: G.text }}>{replace ? `Replace contract · ${replace.player}` : athlete ? `Add contract · ${athlete.name}` : 'Upload contracts'}</div>
           {items.length > 1 && <span style={{ fontSize: 11.5, fontWeight: 700, color: G.textTertiary, background: G.surfaceRaised, borderRadius: 6, padding: "3px 7px" }}>{idx + 1} of {items.length}</span>}
           <div style={{ flex: 1 }} />
           <button onClick={onClose} style={{ background: "none", border: "none", color: G.textSecondary, cursor: "pointer", fontSize: 16, padding: 0, fontFamily: ff }}>✕</button>
@@ -13668,10 +13685,10 @@ function ContractModal({ athletes, athlete, user, isMobile, onClose, onSaved }) 
           )}
           <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", background: G.surfaceRaised, borderRadius: 10 }}>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 13, fontWeight: 600, color: G.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cur.files?.length ? (cur.files.length > 1 ? `${cur.files[0].name} +${cur.files.length - 1} more` : cur.files[0].name) : 'No file — terms entered by hand'}</div>
+              <div style={{ fontSize: 13, fontWeight: 600, color: G.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cur.files?.length ? (cur.files.length > 1 ? `${cur.files[0].name} +${cur.files.length - 1} more` : cur.files[0].name) : (replace && replace.fileName ? `Current file: ${replace.fileName}` : 'No file — terms entered by hand')}</div>
               <div style={{ fontSize: 11.5, color: statusColor, marginTop: 2 }}>{cur.saved ? 'Saved.' : reading ? (cur.msg || 'Reading contract…') : cur.msg || (cur.files?.length ? 'Check the terms, then save.' : '')}</div>
             </div>
-            {items.length === 1 && !athlete && <button onClick={() => fileRef.current?.click()} style={{ ...ghost, padding: "6px 10px", fontSize: 12.5 }}>+ Add PDF</button>}
+            {items.length === 1 && (!athlete || replace) && <button onClick={() => fileRef.current?.click()} style={{ ...ghost, padding: "6px 10px", fontSize: 12.5 }}>{replace ? (cur.files?.length ? 'Change file' : '+ New contract') : '+ Add PDF'}</button>}
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 16, opacity: reading || cur.saved ? 0.45 : 1, pointerEvents: reading || cur.saved ? "none" : "auto" }}>
             <div>
@@ -13741,7 +13758,7 @@ function ContractModal({ athletes, athlete, user, isMobile, onClose, onSaved }) 
             <button onClick={onClose} style={ghost}>{items.every(it => it.saved) ? 'Done' : 'Cancel'}</button>
             {!cur.saved && <button onClick={save} disabled={!canSave}
               style={{ background: G.green, color: "#0a0a0a", border: "none", borderRadius: 9, padding: "8px 16px", fontWeight: 700, fontSize: 13, cursor: canSave ? "pointer" : "default", opacity: canSave ? 1 : 0.5, fontFamily: ff }}>
-              {busy ? 'Saving…' : remaining.length ? 'Save & next' : 'Save contract'}
+              {busy ? 'Saving…' : replace ? 'Save changes' : remaining.length ? 'Save & next' : 'Save contract'}
             </button>}
           </div>
         </>)}
@@ -13751,7 +13768,7 @@ function ContractModal({ athletes, athlete, user, isMobile, onClose, onSaved }) 
 }
 
 // Agreement cards with the payout schedule (Paid checkboxes write back).
-function AgreementList({ items, onChanged, canEdit = true, isMobile }) {
+function AgreementList({ items, onChanged, onEdit, canEdit = true, isMobile }) {
   const [preview, setPreview] = useState(null);
   const [busyRow, setBusyRow] = useState(0);
   const [open, setOpen] = useState({});
@@ -13801,6 +13818,7 @@ function AgreementList({ items, onChanged, canEdit = true, isMobile }) {
               {x.fileId && <button onClick={() => setPreview({ id: x.fileId, name: x.fileName || 'Contract' })} style={LINK_BTN}>Open file</button>}
               {total > 0 && <span style={{ color: G.textTertiary, fontVariantNumeric: "tabular-nums" }}>{usd(paid)} of {usd(total)} paid</span>}
               <div style={{ flex: 1 }} />
+              {canEdit && onEdit && <button onClick={() => onEdit(x)} style={LINK_BTN}>Edit</button>}
               {canEdit && isOpen && <button onClick={() => remove(x)} style={{ ...LINK_BTN, color: G.textTertiary }}>Remove</button>}
             </div>
             {isOpen && (
@@ -14202,7 +14220,7 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
                               <button onClick={() => setModal({ athlete: a.name ? (athletes.find(x => x.name === a.name) || a) : a })} style={{ background: G.surfaceRaised, border: `1px solid ${G.surfaceBorder}`, borderRadius: 8, padding: "6px 12px", fontSize: 12.5, fontWeight: 600, color: G.green, cursor: "pointer", fontFamily: ff }}>+ Add contract</button>
                               <button onClick={() => onOpenAthlete(a)} style={{ background: G.surfaceRaised, border: `1px solid ${G.surfaceBorder}`, borderRadius: 8, padding: "6px 12px", fontSize: 12.5, fontWeight: 600, color: G.text, cursor: "pointer", fontFamily: ff }}>Profile →</button>
                             </div>
-                            {d.agreements.length > 0 && <AgreementList items={d.agreements} onChanged={() => tab.reload()} isMobile={isMobile} />}
+                            {d.agreements.length > 0 && <AgreementList items={d.agreements} onChanged={() => tab.reload()} isMobile={isMobile} onEdit={x => setModal({ athlete: athletes.find(z => z.name.toLowerCase() === x.player.toLowerCase()) || { name: x.player, level: x.level }, replace: x })} />}
                             {d.levelFilter === 'NFL' && nflByKey[d.key] && (() => { const s = nflByKey[d.key]; return (
                               <div style={{ marginTop: 12 }}>
                                 <div style={{ fontSize: 13, color: G.textSecondary, marginBottom: 10 }}>
@@ -14222,7 +14240,7 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
           )}
         </div>
       )}
-      {modal && <ContractModal athletes={athletes} athlete={modal.athlete} user={user} isMobile={isMobile} onClose={() => setModal(null)} onSaved={() => tab.reload()} />}
+      {modal && <ContractModal key={modal.replace ? modal.replace.row : 'new'} athletes={athletes} athlete={modal.athlete} replace={modal.replace} user={user} isMobile={isMobile} onClose={() => setModal(null)} onSaved={() => tab.reload()} />}
     </div>
   );
 }
