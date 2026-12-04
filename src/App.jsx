@@ -13831,7 +13831,7 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
   const agreements = useMemo(() => parseAgreements(tab.data), [tab.data]);
   const manualSeason = (a) => parseInt(a.contractSeason, 10) || nflSeasonGuess();
   const manualSeasons = useMemo(() => athletes.filter(a => a.contractYearly && a.level !== 'NFL').map(manualSeason), [athletes]);
-  const years = useMemo(() => { const s = new Set([...agreements.map(x => x.year).filter(Boolean), ...manualSeasons]); s.add(new Date().getFullYear()); s.add(nflSeasonGuess()); return [...s].sort(); }, [agreements, manualSeasons]);
+  const years = useMemo(() => { const s = new Set([...agreements.map(x => x.year).filter(Boolean), ...agreements.flatMap(x => x.payouts.map(p => parseInt(p.date, 10))).filter(Boolean), ...manualSeasons]); s.add(new Date().getFullYear()); s.add(nflSeasonGuess()); return [...s].sort(); }, [agreements, manualSeasons]);
   // Auto: the NFL season while NFL is shown; otherwise this year if it has
   // agreements, else the next year that does, else the latest one on file.
   const year = yearPick || (() => {
@@ -13852,11 +13852,11 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
   // One row per player: agreements for the chosen year beat the Spotrac/manual
   // figure on the client record (high schoolers with a signed deal sit under
   // College — that's where the money lands).
-  const deals = useMemo(() => {
-    const byName = Object.fromEntries(athletes.map(a => [a.name.toLowerCase(), a]));
+  const byName = useMemo(() => Object.fromEntries(athletes.map(a => [a.name.toLowerCase(), a])), [athletes]);
+  const agreementRows = (ags) => {
     const agBy = {};
-    agreements.filter(x => x.year === year).forEach(x => { const k = x.player.toLowerCase(); (agBy[k] = agBy[k] || []).push(x); });
-    const out = Object.entries(agBy).map(([k, list]) => {
+    ags.forEach(x => { const k = x.player.toLowerCase(); (agBy[k] = agBy[k] || []).push(x); });
+    return Object.entries(agBy).map(([k, list]) => {
       const a = byName[k] || { name: list[0].player, level: list[0].level || 'College', position: '', college: '' };
       return {
         a, key: `ag-${k}`, agreements: list,
@@ -13865,8 +13865,12 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
         terms: [...new Set(list.map(x => x.type))].join(' + '),
       };
     });
+  };
+  const deals = useMemo(() => {
+    const out = agreementRows(agreements.filter(x => x.year === year));
+    const has = new Set(out.map(d => d.a.name.toLowerCase()));
     athletes.forEach(a => {
-      if (agBy[a.name.toLowerCase()]) return;
+      if (has.has(a.name.toLowerCase())) return;
       const yearly = moneyNum(a.contractYearly) || moneyNum(a.contractAav);
       if (!yearly) return;
       const manual = !!moneyNum(a.contractYearly), gtd = moneyNum(a.contractGuaranteed), tot = moneyNum(a.contractTotal);
@@ -13879,16 +13883,17 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
       });
     });
     return out.sort((x, y) => y.yearly - x.yearly);
-  }, [athletes, agreements, year, manualSeasons]);
+  }, [athletes, agreements, year, manualSeasons, byName]);
   const teams = useMemo(() => [...new Set(deals.map(d => d.team).filter(Boolean))].sort(), [deals]);
-  const list = deals.filter(d => {
+  const passes = (d) => {
     const g = contractPosGroup(d.a.position);
     return levels.includes(d.levelFilter) &&
       (agent === 'All' || agentMatch(d.a.agentAssigned, agent)) &&
       (side === 'All' || (POS_SIDES[side].includes(g) && (group === 'All' || g === group))) &&
       (team === 'All' || d.team === team) &&
       (!q.trim() || athleteSearchMatch(d.a, q.trim().toLowerCase()) || d.agreements.some(x => x.party.toLowerCase().includes(q.trim().toLowerCase())));
-  });
+  };
+  const list = deals.filter(passes);
   const sum = list.reduce((s, d) => s + d.yearly, 0);
   const sumMax = list.reduce((s, d) => s + d.max, 0);
   const numOf = { yearly: d => d.yearly, max: d => d.max };
@@ -13901,8 +13906,14 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
     return sortDir === 'desc' ? -cmp : cmp;
   });
   // Payouts view: every scheduled payment across the listed players, by date.
-  const payouts = useMemo(() => list.flatMap(d => d.agreements.flatMap(x => x.payouts.map((p, i) => ({ d, x, p, i }))))
-    .sort((a, b) => (a.p.date || '9999').localeCompare(b.p.date || '9999') || a.d.a.name.localeCompare(b.d.a.name)), [list]);
+  // Payouts go by the calendar year of each payment date (an undated payment
+  // sits with its agreement's season), across every agreement — a 2027 deal's
+  // January 2028 check shows under 2028. Contracts view keeps the season.
+  const allAgreementRows = useMemo(() => agreementRows(agreements), [agreements, byName]); // eslint-disable-line react-hooks/exhaustive-deps
+  const payouts = useMemo(() => allAgreementRows.filter(passes)
+    .flatMap(d => d.agreements.flatMap(x => x.payouts.map((p, i) => ({ d, x, p, i }))))
+    .filter(r => (r.p.date ? r.p.date.slice(0, 4) : String(r.x.year)) === String(year))
+    .sort((a, b) => (a.p.date || '9999').localeCompare(b.p.date || '9999') || a.d.a.name.localeCompare(b.d.a.name)), [allAgreementRows, year, levels, agent, side, group, team, q]); // eslint-disable-line react-hooks/exhaustive-deps
   const owed = payouts.filter(r => !r.p.paid).reduce((s, r) => s + r.p.amount, 0);
   const received = payouts.filter(r => r.p.paid).reduce((s, r) => s + r.p.amount, 0);
   const nextPay = payouts.find(r => !r.p.paid && r.p.date);
