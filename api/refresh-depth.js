@@ -124,6 +124,35 @@ function parseInterests(html) {
   return out;
 }
 
+// Spotrac fingerprints the TLS handshake, so Node is refused (403) directly
+// AND through the residential proxy. Decodo's unblocking products fetch with
+// a real browser instead — either works, set whichever the plan includes:
+//   DECODO_SCRAPE_TOKEN  Web Data API key  → POST data.decodo.com/v1/scrape
+//   DECODO_UNBLOCKER_URL Site Unblocker proxy, https://user:pass@unblock.decodo.com:60000
+const UNBLOCK_HOSTS = /(^|\.)spotrac\.com$/i;
+let unblockerDispatcher = null;
+if (process.env.DECODO_UNBLOCKER_URL && proxyFetch) {
+  try { const u = require('undici'); unblockerDispatcher = new u.ProxyAgent({ uri: process.env.DECODO_UNBLOCKER_URL, requestTls: { rejectUnauthorized: false }, proxyTls: { rejectUnauthorized: false } }); } catch { /* undici unavailable */ }
+}
+async function fetchUnblocked(url) {
+  if (process.env.DECODO_SCRAPE_TOKEN) {
+    const r = await fetch('https://data.decodo.com/v1/scrape', {
+      method: 'POST', headers: { Accept: 'application/json', Authorization: `Bearer ${process.env.DECODO_SCRAPE_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }), // server HTML carries the contract block; no JS rendering needed
+    });
+    const d = await r.json().catch(() => null);
+    if (!r.ok || !d) throw new Error(`Decodo scrape HTTP ${r.status} for ${url}`);
+    const html = typeof d.content === 'string' ? d.content : (d.results && d.results[0] && d.results[0].content) || '';
+    if (!html) throw new Error(`Decodo scrape returned no content for ${url}`);
+    return html;
+  }
+  if (unblockerDispatcher) {
+    const r = await proxyFetch(url, { headers: BROWSER_HEADERS, redirect: 'follow', dispatcher: unblockerDispatcher });
+    if (!r.ok) throw new Error(`Decodo unblocker HTTP ${r.status} for ${url}`);
+    return r.text();
+  }
+  throw new Error(`HTTP 403 for ${url} (needs DECODO_SCRAPE_TOKEN or DECODO_UNBLOCKER_URL)`);
+}
 async function fetchText(url, viaProxy = false) {
   const opts = { headers: BROWSER_HEADERS, redirect: 'follow' };
   const useProxy = viaProxy && proxyDispatcher && proxyFetch;
@@ -135,6 +164,7 @@ async function fetchText(url, viaProxy = false) {
     const why = e.cause ? (e.cause.code || e.cause.message || '') : e.message;
     throw new Error(`fetch failed (${why}) for ${url}`);
   }
+  if (r.status === 403 && viaProxy && UNBLOCK_HOSTS.test(new URL(url).hostname)) return fetchUnblocked(url);
   if (!r.ok) throw new Error(`HTTP ${r.status} for ${url}`);
   return r.text();
 }
@@ -210,7 +240,8 @@ module.exports = async (req, res) => {
   // NFL players first so the week is judged on today's roster.
   const payWeeksRun = task === 'payweeks';
   const wants = (t) => task === 'all' || task === t || (boardOnly && t === 'hs') || (payWeeksRun && t === 'espn');
-  const deadline = Date.now() + 52000;
+  // Browser-rendered Spotrac fetches are slow; the cash task gets the long budget (vercel.json: 300s).
+  const deadline = Date.now() + (String((req.query || {}).task || '') === 'cash' ? 270000 : 52000);
 
   try {
     const token = await getToken();
@@ -1555,7 +1586,7 @@ module.exports = async (req, res) => {
     } } catch (e) { statHistory.error = e.message; }
 
     return res.json({
-      success: true, dryRun, task, timedOut, proxyActive: !!proxyDispatcher, statHistory, contracts, cash, payweeks,
+      success: true, dryRun, task, timedOut, proxyActive: !!proxyDispatcher, unblockerActive: !!(process.env.DECODO_SCRAPE_TOKEN || unblockerDispatcher), statHistory, contracts, cash, payweeks,
       teamsFetched: Object.keys(byUrl).length,
       matched: matches.length, unmatchedCount: unmatched.length,
       cellsWritten,
