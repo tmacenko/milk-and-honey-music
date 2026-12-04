@@ -866,20 +866,53 @@ module.exports = async (req, res) => {
         return r && cUrlCol2 >= 0 ? String(r[cUrlCol2] || '').trim() : '';
       };
       const cashUpdates = [];
-      const cashTasks = nflPlayers.filter(p => urlOf(p['Name'])).map(p => async () => {
-        const url = urlOf(p['Name']);
+      // Players with no Spotrac link yet (practice-squad signings never reach
+      // the team contracts table): look them up on Spotrac search and keep
+      // the link when exactly one NFL player matches the name.
+      const discoverUrl = async (name) => {
+        const url = `https://www.spotrac.com/search?q=${encodeURIComponent(name)}&type=players`;
+        let html;
+        try { html = await fetchText(url); } catch { html = await fetchText(url, true); }
+        const clean = (t) => String(t).replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').replace(/\s+/g, ' ').trim();
+        const toks = (n) => clean(n).toLowerCase().replace(/\b(jr|sr|ii|iii|iv|v)\b\.?/g, '').replace(/[^a-z ]/g, '').trim().split(/\s+/).filter(Boolean);
+        const hits = [];
+        for (const m of html.matchAll(/<a[^>]*class="[^"]*\bsr-result\b[^"]*"[^>]*href="([^"]*redirect\/player\/(\d+)[^"]*)"[^>]*>([\s\S]*?)<\/a>/g)) {
+          if (!/sr-league-chip"[^>]*>\s*NFL\s*</.test(m[3])) continue;
+          hits.push({ id: m[2], name: clean((m[3].match(/<strong>([\s\S]*?)<\/strong>/) || [])[1] || '') });
+        }
+        const want = toks(name);
+        const exact = hits.filter(h => nameKey(h.name) === nameKey(name) || toks(h.name).join(' ') === want.join(' '));
+        const loose = hits.filter(h => { const t = toks(h.name); return t.length >= 2 && want.length >= 2 && t[t.length - 1] === want[want.length - 1] && t[0][0] === want[0][0]; });
+        const pick = exact.length === 1 ? exact[0] : loose.length === 1 ? loose[0] : null;
+        return pick ? `https://www.spotrac.com/redirect/player/${pick.id}` : '';
+      };
+      const onNfl = (p) => !/free agent|retired|inactive|cfl|ufl|xfl/i.test(String(p['Team'] || '')) && String(p['Team'] || '').trim();
+      const cashTasks = nflPlayers.filter(p => urlOf(p['Name']) || onNfl(p)).map(p => async () => {
+        let url = urlOf(p['Name']), foundUrl = false;
         try {
+          if (!url) { url = await discoverUrl(p['Name']); foundUrl = !!url; if (!url) { cash.errors.push(`${p['Name']}: not found on Spotrac search`); return; } }
           let html;
           try { html = await fetchText(url); } catch { html = await fetchText(url, true); }
           cash.fetched++;
+          const rowNum = await ensureAutoRow(p['Name']);
+          if (!rowNum) return;
+          const put = (ci, v) => { if (ci >= 0 && String(v ?? '').trim()) cashUpdates.push({ range: `'AutoSync'!${colLetter(ci)}${rowNum}`, values: [[String(v)]] }); };
+          if (foundUrl) { put(cUrlCol2, url); cash.linked = (cash.linked || 0) + 1; }
+          // The player page's current-contract block is the live deal — it
+          // covers practice-squad and reserve/futures contracts the team table
+          // leaves out, and matches the table for everyone else.
+          const cur = nflPay.parseSpotracCurrent(html);
+          if (cur) {
+            put(autoIdx('contractTotal'), cur.total); put(autoIdx('contractAav'), cur.aav); put(autoIdx('contractYears'), cur.years); put(autoIdx('contractGuaranteed'), cur.gtd);
+            cash.terms = (cash.terms || 0) + 1;
+          }
           const byYear = nflPay.parseSpotracCash(html);
           if (!byYear) { cash.errors.push(`${p['Name']}: no cash table`); return; }
-          const rowNum = await ensureAutoRow(p['Name']);
-          if (!rowNum || cashCol < 0) return;
+          if (cashCol < 0) return;
           cashUpdates.push({ range: `'AutoSync'!${colLetter(cashCol)}${rowNum}`, values: [[JSON.stringify(byYear)]] });
           if (cashAtCol >= 0) cashUpdates.push({ range: `'AutoSync'!${colLetter(cashAtCol)}${rowNum}`, values: [[new Date().toISOString().slice(0, 10)]] });
           cash.written++;
-          if (dryRun) cash.sample = [...(cash.sample || []), { name: p['Name'], cash: byYear }].slice(0, 5);
+          if (dryRun) cash.sample = [...(cash.sample || []), { name: p['Name'], url, terms: cur, cash: byYear }].slice(0, 5);
         } catch (e) { cash.errors.push(`${p['Name']}: ${e.message}`); }
       });
       await runTasks(cashTasks, 3, deadline);
