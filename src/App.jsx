@@ -5262,12 +5262,12 @@ function OverviewTab({ a, isMobile, pad, user, onSaved, canContracts, limited, m
               ))}
             </div>
           </Panel>
-          {(a.profileUrl247 || a.filmUrl || a.contractUrl) && (
+          {(a.profileUrl247 || a.filmUrl || a.contractUrl || a.otcUrl) && (
             <Panel title="Links">
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 {a.filmUrl && <a href={a.filmUrl} target="_blank" rel="noopener noreferrer" style={{ ...LINK_BTN, fontSize: 13, textDecoration: "none" }}>Film →</a>}
                 {a.profileUrl247 && <a href={a.profileUrl247} target="_blank" rel="noopener noreferrer" style={{ ...LINK_BTN, fontSize: 13, textDecoration: "none" }}>247Sports →</a>}
-                {nfl && dealOn && <a href={a.contractUrl || `https://www.spotrac.com/search?q=${encodeURIComponent(a.name)}`} target="_blank" rel="noopener noreferrer" style={{ ...LINK_BTN, fontSize: 13, textDecoration: "none" }}>Spotrac →</a>}
+                {nfl && dealOn && <a href={contractLink(a).href} target="_blank" rel="noopener noreferrer" style={{ ...LINK_BTN, fontSize: 13, textDecoration: "none" }}>{contractLink(a).label} →</a>}
               </div>
             </Panel>
           )}
@@ -13321,6 +13321,8 @@ function parsePayWeeks(tabData) {
 }
 const nflOffRoster = (s) => /free agent|retired|inactive|released|waived|unsigned|^cut/i.test(String(s || ''));
 const nflCashFor = (a, season) => (a.cashByYear && a.cashByYear[season]) || null;
+// Where the synced NFL terms came from: OverTheCap when linked, else Spotrac.
+const contractLink = (a) => a.otcUrl ? { label: 'OverTheCap', href: a.otcUrl } : { label: 'Spotrac', href: a.contractUrl || `https://www.spotrac.com/search?q=${encodeURIComponent(a.name)}` };
 const nflWeeklyOf = (c) => c ? Math.round(((c.base || 0) + (c.roster || 0) + (c.workout || 0)) / NFL_WEEKS) : 0;
 const nflLumpsOf = (c) => c ? (c.signing || 0) + (c.option || 0) + (c.restructure || 0) : 0;
 const nflStatusColor = (st) => nflOffRoster(st) ? G.red : /practice|reserve|unable|non-football/i.test(st) ? G.textSecondary : G.green;
@@ -13433,7 +13435,7 @@ function NflDealTab({ a, isMobile, pad, user }) {
     { label: `${season} cash`, value: c ? usd(c.total) : '', sub: c ? `${usd(s.weekly)} per check${s.lumps ? ` · ${usd(s.lumps)} at signing` : ''}` : '' },
     { label: 'Paid so far', value: usd(s.paidSoFar), bar: s.projected ? s.paidSoFar / s.projected : 0, sub: `${s.paidWeeks} of ${NFL_WEEKS} checks${s.lumps ? ' + signing' : ''}${s.remaining ? ` · ${pxMoney(s.remaining)} left` : ''}` },
     { label: 'Next check', value: s.next && s.next.amount ? usd(s.next.amount) : '', sub: s.next && s.next.amount ? `${fmtDay(s.next.date)} · week ${s.next.week}` : '', chip: nextState },
-    { label: 'Contract', value: n(a.contractAav) ? `${pxMoney(n(a.contractAav))} / yr` : '', sub: [a.contractYears && (/[–-]/.test(String(a.contractYears)) ? String(a.contractYears) : `${a.contractYears} yrs`), n(a.contractTotal) && `${pxMoney(n(a.contractTotal))} total`, n(a.contractGuaranteed) && `${pxMoney(n(a.contractGuaranteed))} gtd`].filter(Boolean).join(' · '), link: { label: 'Spotrac', href: a.contractUrl || `https://www.spotrac.com/search?q=${encodeURIComponent(a.name)}` } },
+    { label: 'Contract', value: n(a.contractAav) ? `${pxMoney(n(a.contractAav))} / yr` : '', sub: [a.contractType, a.contractYears && (/[–-]/.test(String(a.contractYears)) ? String(a.contractYears) : `${a.contractYears} yrs`), n(a.contractTotal) && `${pxMoney(n(a.contractTotal))} total`, n(a.contractGuaranteed) && `${pxMoney(n(a.contractGuaranteed))} gtd`, n(a.contractIncentives) && `+${pxMoney(n(a.contractIncentives))} incentives`].filter(Boolean).join(' · '), link: contractLink(a) },
   ];
   const rows = s.schedule.filter(x => x.amount > 0 || x.state === 'missed');
   return (
@@ -13933,8 +13935,8 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
       if (has.has(a.name.toLowerCase())) return;
       const yearly = moneyNum(a.contractYearly) || moneyNum(a.contractAav);
       if (!yearly) return;
-      const manual = !!moneyNum(a.contractYearly), gtd = moneyNum(a.contractGuaranteed), tot = moneyNum(a.contractTotal);
-      // A manual amount is for one season; Spotrac figures are current terms.
+      const manual = !!moneyNum(a.contractYearly), gtd = moneyNum(a.contractGuaranteed), tot = moneyNum(a.contractTotal), inc = manual ? 0 : moneyNum(a.contractIncentives);
+      // A manual amount is for one season; synced figures are current terms.
       if (manual && a.level !== 'NFL' && manualSeason(a) !== year) return;
       const span = String(a.contractYears || '').match(/(\d{4})\D+(\d{4})/), cashYears = Object.keys(a.cashByYear || {}).map(Number).filter(Boolean);
       const start = manual ? (manualSeason(a) || year) : span ? +span[1] : cashYears.length ? Math.min(...cashYears) : 0;
@@ -13943,9 +13945,9 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
       const value = manual ? yearly : (tot || yearly * (years || 1));
       out.push({
         a, key: `sp-${a.level}-${a.name}`, agreements: [], yearly, max: yearly, manual,
-        start, end, years, value, avg: manual ? yearly : (moneyNum(a.contractAav) || (years ? value / years : value)), maxValue: value,
+        start, end, years, value, avg: manual ? yearly : (moneyNum(a.contractAav) || (years ? value / years : value)), maxValue: value + inc,
         team: a.nflTeam || a.college || '', levelFilter: a.level,
-        terms: manual ? 'Manual' : [a.contractYears && (/[–-]/.test(String(a.contractYears)) ? String(a.contractYears) : `${a.contractYears} yrs`), gtd && `${fmt(gtd)} gtd`].filter(Boolean).join(' · ') || 'Spotrac',
+        terms: manual ? 'Manual' : [a.contractType, a.contractYears && (/[–-]/.test(String(a.contractYears)) ? String(a.contractYears) : `${a.contractYears} yrs`), gtd && `${fmt(gtd)} gtd`].filter(Boolean).join(' · ') || contractLink(a).label,
       });
     });
     return out.sort((x, y) => y.yearly - x.yearly);
@@ -14235,8 +14237,8 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
                                 <div style={{ fontSize: 13, color: G.textSecondary }}><b style={{ color: G.text }}>{usd(d.yearly)}</b> / yr · {manualSeason(a)} · entered on profile</div>
                               ) : (
                                 <div style={{ fontSize: 13, color: G.textSecondary }}>
-                                  {[a.contractYears && `${a.contractYears} years`, moneyNum(a.contractTotal) && `${fmt(moneyNum(a.contractTotal))} total`, moneyNum(a.contractGuaranteed) && `${fmt(moneyNum(a.contractGuaranteed))} guaranteed`].filter(Boolean).join(' · ') || 'Spotrac terms'}
-                                  {' '}<a href={a.contractUrl || `https://www.spotrac.com/search?q=${encodeURIComponent(a.name)}`} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} style={{ color: G.green, fontWeight: 600, textDecoration: "none" }}>Spotrac</a>
+                                  {[a.contractType, a.contractYears && `${a.contractYears} years`, moneyNum(a.contractTotal) && `${fmt(moneyNum(a.contractTotal))} total`, moneyNum(a.contractGuaranteed) && `${fmt(moneyNum(a.contractGuaranteed))} guaranteed`, moneyNum(a.contractIncentives) && `up to ${fmt(moneyNum(a.contractIncentives))} in incentives`].filter(Boolean).join(' · ') || 'Synced terms'}
+                                  {' '}<a href={contractLink(a).href} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} style={{ color: G.green, fontWeight: 600, textDecoration: "none" }}>{contractLink(a).label}</a>
                                 </div>
                               )}
                               <div style={{ flex: 1 }} />

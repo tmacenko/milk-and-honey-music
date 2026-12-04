@@ -392,6 +392,11 @@ function mergeAthlete(row, ext, level) {
     contractYears: ext['contractYears'] || '',
     contractGuaranteed: ext['contractGuaranteed'] || '',
     contractUrl: ext['contractUrl'] || '',
+    // OverTheCap sync (api/refresh-depth task=cash): page link, deal type
+    // ('Practice', 'Extension', 'Drafted', …), max incentives on top of the value.
+    otcUrl: ext['otcUrl'] || '',
+    contractType: ext['contractType'] || '',
+    contractIncentives: ext['contractIncentives'] || '',
     // Spotrac cash by year (NFL) — {year: {base, signing, roster, option,
     // workout, restructure, total}} — feeds the weekly game-check view.
     cashByYear: (() => { try { const v = ext['cashByYear']; return v ? JSON.parse(v) : null; } catch { return null; } })(),
@@ -531,7 +536,7 @@ async function refreshEspnAutoSync(token, name, espnId, level) {
 // Contracts are off-limits to Music-division staff (Staff tab: Division
 // column). These fields are dropped from what they're sent, and their saves
 // never touch them — so an edit from a music session can't blank a deal.
-const CONTRACT_FIELDS = ['contractYearly', 'contractSeason', 'contractTotal', 'contractAav', 'contractYears', 'contractGuaranteed', 'contractUrl', 'cashByYear'];
+const CONTRACT_FIELDS = ['contractYearly', 'contractSeason', 'contractTotal', 'contractAav', 'contractYears', 'contractGuaranteed', 'contractUrl', 'cashByYear', 'otcUrl', 'contractType', 'contractIncentives'];
 function divisionFrom(staffRows, user) {
   if (!user || !user.name) return '';
   const head = (staffRows[0] || []).map(h => String(h || '').trim().toLowerCase());
@@ -1585,7 +1590,7 @@ module.exports = async (req, res) => {
       const a = autoMap[k];
       if (!a) return base;
       const merged = { ...base };
-      for (const f of ['igFollowers', 'twitterFollowers', 'tiktokFollowers', 'depthRank', 'depthPos', 'espnTeam', 'espnHeight', 'espnWeight', 'espnJersey', 'photo247', 'growth7d', 'growth7dPct', 'growthDays', 'contractTotal', 'contractAav', 'contractYears', 'contractGuaranteed', 'contractUrl', 'positionCoach', 'espnStatus', 'espnClass', 'offers247', 'cashByYear']) {
+      for (const f of ['igFollowers', 'twitterFollowers', 'tiktokFollowers', 'depthRank', 'depthPos', 'espnTeam', 'espnHeight', 'espnWeight', 'espnJersey', 'photo247', 'growth7d', 'growth7dPct', 'growthDays', 'contractTotal', 'contractAav', 'contractYears', 'contractGuaranteed', 'contractUrl', 'positionCoach', 'espnStatus', 'espnClass', 'offers247', 'cashByYear', 'otcUrl', 'contractType', 'contractIncentives']) {
         if (String(a[f] ?? '').trim() !== '') merged[f] = a[f];
       }
       return merged;

@@ -255,7 +255,7 @@ module.exports = async (req, res) => {
     // for the ESPN/247 sync are appended to its header row on first run.
     const autoRows = auto.values || [];
     let autoHeaders = (autoRows[0] || []).map(h => String(h || '').trim());
-    const AUTO_EXTRA = ['espnTeam', 'espnHeight', 'espnWeight', 'espnJersey', 'photo247', 'contractTotal', 'contractAav', 'contractYears', 'contractGuaranteed', 'contractUrl', 'positionCoach', 'espnStatus', 'espnClass', 'offers247', 'cashByYear', 'cashSynced'];
+    const AUTO_EXTRA = ['espnTeam', 'espnHeight', 'espnWeight', 'espnJersey', 'photo247', 'contractTotal', 'contractAav', 'contractYears', 'contractGuaranteed', 'contractUrl', 'positionCoach', 'espnStatus', 'espnClass', 'offers247', 'cashByYear', 'cashSynced', 'otcUrl', 'contractType', 'contractIncentives'];
     const missingAuto = AUTO_EXTRA.filter(h => !autoHeaders.some(x => x.toLowerCase() === h.toLowerCase()));
     if (missingAuto.length && !dryRun) {
       // Widen the grid first if the tab is at its column limit.
@@ -881,11 +881,15 @@ module.exports = async (req, res) => {
       if (!dryRun) for (let i = 0; i < cUpdates.length; i += 100) await sheetBatchUpdate(token, cUpdates.slice(i, i + 100));
     }
 
-    // ── Module 4b: Spotrac cash by year (NFL) ───────────────────────────────
-    // One player page per NFL client with a Spotrac link → the active deal's
-    // cash table by year (base, signing, roster, option, workout, restructure,
-    // total), stored as JSON in AutoSync.cashByYear. Feeds the weekly game-
-    // check math (lib/nfl-pay). Runs on its own daily task, and for the one
+    // ── Module 4b: NFL contract terms + cash by year ─────────────────────────
+    // One player page per NFL client → the current deal's terms (total, AAV,
+    // years, guaranteed, type) and its cash by year (base, roster, workout,
+    // signing, total), stored as JSON in AutoSync.cashByYear. Feeds the
+    // Contracts page and the weekly game-check math (lib/nfl-pay).
+    // Source: OverTheCap (serves Node fetches; one ajax call indexes every
+    // player, pages carry practice-squad deals and incentive notes). Spotrac
+    // is the fallback for anyone OTC lacks — it 403s without a Decodo
+    // unblocker (see fetchText). Runs on its own daily task, and for the one
     // player when an onboarding run names them.
     const cash = { fetched: 0, written: 0, errors: [] };
     if (wants('cash') || (task === 'all' && onlyName)) {
@@ -932,33 +936,111 @@ module.exports = async (req, res) => {
         return String(p['Team'] || '').trim() || espnTeamNow[k] || (ar && tmColC >= 0 ? String(ar[tmColC] || '').trim() : '');
       };
       const onNfl = (p) => { const team = teamOf(p); return team && !/free agent|retired|inactive|cfl|ufl|xfl/i.test(team); };
-      const cashTasks = nflPlayers.filter(p => urlOf(p['Name']) || onNfl(p)).map(p => async () => {
-        let url = urlOf(p['Name']), foundUrl = false;
+      // OverTheCap: the player index is one POST ({label: 'Name (POS)', value: id});
+      // player URLs accept any slug. Matching: same surname (hyphenated forms
+      // count — "Moreno-Cropper" ~ "Cropper") and first name, or first initial
+      // when that leaves one player ("Mike Hall" → Michael Hall Jr.); a name
+      // two NFL players share is settled by the page whose team is ours.
+      const otcUrlCol = autoIdx('otcUrl'), cTypeCol = autoIdx('contractType'), cIncCol = autoIdx('contractIncentives');
+      const otcUrlOf = (name) => { const k = nameKey(name), r = appRowByKey[k] ? autoRows[appRowByKey[k] - 1] : null; return r && otcUrlCol >= 0 ? String(r[otcUrlCol] || '').trim() : ''; };
+      let otcIndexP = null;
+      const otcIndex = () => otcIndexP || (otcIndexP = (async () => {
+        const r = await fetch('https://overthecap.com/wp-admin/admin-ajax.php', { method: 'POST', headers: { ...BROWSER_HEADERS, 'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest', Referer: 'https://overthecap.com/' }, body: 'action=get_player_search' });
+        if (!r.ok) throw new Error(`OverTheCap index HTTP ${r.status}`);
+        const list = await r.json();
+        return (Array.isArray(list) ? list : []).map(x => { const m = String(x.label || '').match(/^(.*?)\s*\(([^)]*)\)\s*$/); return { id: String(x.value), name: m ? m[1] : String(x.label || ''), pos: m ? m[2] : '' }; });
+      })());
+      const toks = (n) => String(n || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\b(jr|sr|ii|iii|iv|v)\b\.?/g, '').replace(/-/g, ' ').replace(/[^a-z ]/g, '').trim().split(/\s+/).filter(Boolean);
+      const teamKey = (t) => String(t || '').toLowerCase().replace(/[^a-z]/g, '');
+      const sameTeam = (a, b) => { const x = teamKey(a), y = teamKey(b); return !!x && !!y && (x === y || x.endsWith(y) || y.endsWith(x)); };
+      const findOtc = async (name) => {
+        const want = toks(name); if (want.length < 2) return [];
+        const sur = want[want.length - 1], first = want[0];
+        const surOk = (t) => { const a = t[t.length - 1]; return a === sur || a.endsWith(sur) || sur.endsWith(a); };
+        const hits = (await otcIndex()).map(x => ({ ...x, t: toks(x.name) })).filter(x => x.t.length >= 2 && surOk(x.t));
+        const exact = hits.filter(x => x.t[0] === first);
+        const cands = exact.length ? exact : hits.filter(x => x.t[0][0] === first[0]);
+        return cands.map(x => ({ id: x.id, pos: x.pos, name: x.name, url: `https://overthecap.com/player/${x.name.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}/${x.id}/` }));
+      };
+      // Incentives exist only in OTC's prose notes ("can earn an additional
+      // $17.5 million via incentives"); Claude pulls the figure when the notes
+      // mention one. Per-game roster bonuses are already in the cash table.
+      const incentivesFrom = async (notes) => {
+        if (!process.env.ANTHROPIC_API_KEY || !/incentive|escalat/i.test(notes || '')) return null;
+        const Anthropic = require('@anthropic-ai/sdk');
+        const client = new Anthropic();
+        const msg = await client.messages.create({
+          model: 'claude-haiku-5-5', max_tokens: 60,
+          system: 'You read NFL contract notes. Reply with only a JSON object {"incentives": N}: N is the whole-dollar maximum the player can earn on top of the stated contract value through incentives and escalators over the current contract. Salary, signing, option, workout and roster bonuses (including per-game) are already counted — exclude them. Use 0 when the notes name no incentives.',
+          messages: [{ role: 'user', content: String(notes).slice(0, 6000) }],
+        });
+        const m = (msg.content || []).map(c => c.text || '').join('').match(/"incentives"\s*:\s*(-?[\d.]+)/);
+        const n = m ? Math.round(parseFloat(m[1])) : NaN;
+        return Number.isFinite(n) && n >= 0 ? n : null;
+      };
+      // OTC's origin occasionally stalls a connection; one retry clears it.
+      const fetchOtc = async (url) => { try { return await fetchText(url); } catch (e) { if (!/fetch failed/.test(e.message)) throw e; return fetchText(url); } };
+      const cashTasks = nflPlayers.filter(p => urlOf(p['Name']) || otcUrlOf(p['Name']) || onNfl(p)).map(p => async () => {
+        const name = p['Name'], team = teamOf(p);
+        let rowNum = 0;
+        const put = (ci, v) => { if (ci >= 0 && rowNum && String(v ?? '').trim()) cashUpdates.push({ range: `'AutoSync'!${colLetter(ci)}${rowNum}`, values: [[String(v)]] }); };
+        const stamp = () => { if (cashAtCol >= 0) put(cashAtCol, new Date().toISOString().slice(0, 10)); };
         try {
-          if (!url) { url = await discoverUrl(p['Name'], teamOf(p)); foundUrl = !!url; if (!url) { cash.errors.push(`${p['Name']}: not found on Spotrac search`); return; } }
-          let html;
-          try { html = await fetchText(url); } catch { html = await fetchText(url, true); }
-          cash.fetched++;
-          const rowNum = await ensureAutoRow(p['Name']);
+          // OverTheCap first.
+          let otcUrl = otcUrlOf(name), picked = null, html = '';
+          if (!otcUrl) {
+            const cands = await findOtc(name);
+            if (cands.length === 1) picked = cands[0];
+            else if (cands.length > 1) {
+              for (const c of cands.slice(0, 4)) {
+                try { const h = await fetchOtc(c.url); const d = nflPay.parseOtcPlayer(h); if (d && team && sameTeam(d.team, team)) { picked = c; html = h; break; } } catch { /* try the next one */ }
+              }
+              if (!picked) cash.errors.push(`${name}: ${cands.length} OverTheCap players share the name; none on ${team || 'a known team'}`);
+            }
+            otcUrl = picked ? picked.url : '';
+          }
+          const otc = otcUrl ? nflPay.parseOtcPlayer(html || (html = await fetchOtc(otcUrl))) : null;
+          if (otc) {
+            cash.fetched++; cash.otc = (cash.otc || 0) + 1;
+            rowNum = await ensureAutoRow(name);
+            if (!rowNum) return;
+            if (picked) { put(otcUrlCol, otcUrl); cash.linked = (cash.linked || 0) + 1; }
+            put(autoIdx('contractTotal'), otc.total); put(autoIdx('contractAav'), otc.aav); put(autoIdx('contractYears'), otc.years); put(autoIdx('contractGuaranteed'), otc.gtd); put(cTypeCol, otc.type);
+            cash.terms = (cash.terms || 0) + 1;
+            let inc = null;
+            if (cIncCol >= 0) {
+              try { inc = await incentivesFrom(otc.notes); } catch (e) { cash.errors.push(`${name}: incentives — ${e.message}`); }
+              if (inc != null) { put(cIncCol, '$' + inc.toLocaleString('en-US')); cash.incentives = (cash.incentives || 0) + 1; }
+            }
+            if (cashCol >= 0) { put(cashCol, JSON.stringify(otc.cashByYear)); stamp(); cash.written++; }
+            if (dryRun) cash.sample = [...(cash.sample || []), { name, source: 'overthecap', url: otcUrl, team: otc.team, terms: { total: otc.total, aav: otc.aav, years: otc.years, gtd: otc.gtd, type: otc.type, incentives: inc }, cash: otc.cashByYear }].slice(0, 40);
+            return;
+          }
+          if (otcUrl) cash.errors.push(`${name}: OverTheCap page has no current contract`);
+          // Spotrac fallback.
+          let url = urlOf(name), foundUrl = false;
+          if (!url) { url = await discoverUrl(name, team); foundUrl = !!url; if (!url) { cash.errors.push(`${name}: not found on OverTheCap or Spotrac search`); return; } }
+          let shtml;
+          try { shtml = await fetchText(url); } catch { shtml = await fetchText(url, true); }
+          cash.fetched++; cash.spotrac = (cash.spotrac || 0) + 1;
+          rowNum = await ensureAutoRow(name);
           if (!rowNum) return;
-          const put = (ci, v) => { if (ci >= 0 && String(v ?? '').trim()) cashUpdates.push({ range: `'AutoSync'!${colLetter(ci)}${rowNum}`, values: [[String(v)]] }); };
           if (foundUrl) { put(cUrlCol2, url); cash.linked = (cash.linked || 0) + 1; }
           // The player page's current-contract block is the live deal — it
           // covers practice-squad and reserve/futures contracts the team table
           // leaves out, and matches the table for everyone else.
-          const cur = nflPay.parseSpotracCurrent(html);
+          const cur = nflPay.parseSpotracCurrent(shtml);
           if (cur) {
-            put(autoIdx('contractTotal'), cur.total); put(autoIdx('contractAav'), cur.aav); put(autoIdx('contractYears'), cur.years); put(autoIdx('contractGuaranteed'), cur.gtd);
+            put(autoIdx('contractTotal'), cur.total); put(autoIdx('contractAav'), cur.aav); put(autoIdx('contractYears'), cur.years); put(autoIdx('contractGuaranteed'), cur.gtd); put(cTypeCol, cur.type);
             cash.terms = (cash.terms || 0) + 1;
           }
-          const byYear = nflPay.parseSpotracCash(html);
-          if (!byYear) { cash.errors.push(`${p['Name']}: no cash table`); return; }
+          const byYear = nflPay.parseSpotracCash(shtml);
+          if (!byYear) { cash.errors.push(`${name}: no cash table`); return; }
           if (cashCol < 0) return;
-          cashUpdates.push({ range: `'AutoSync'!${colLetter(cashCol)}${rowNum}`, values: [[JSON.stringify(byYear)]] });
-          if (cashAtCol >= 0) cashUpdates.push({ range: `'AutoSync'!${colLetter(cashAtCol)}${rowNum}`, values: [[new Date().toISOString().slice(0, 10)]] });
+          put(cashCol, JSON.stringify(byYear)); stamp();
           cash.written++;
-          if (dryRun) cash.sample = [...(cash.sample || []), { name: p['Name'], url, terms: cur, cash: byYear }].slice(0, 5);
-        } catch (e) { cash.errors.push(`${p['Name']}: ${e.message}`); }
+          if (dryRun) cash.sample = [...(cash.sample || []), { name, source: 'spotrac', url, terms: cur, cash: byYear }].slice(0, 40);
+        } catch (e) { cash.errors.push(`${name}: ${e.message}`); }
       });
       await runTasks(cashTasks, 3, deadline);
       if (!dryRun) for (let i = 0; i < cashUpdates.length; i += 100) await sheetBatchUpdate(token, cashUpdates.slice(i, i + 100));
