@@ -79,6 +79,11 @@ row hover highlight, own `overflow-x` container.
 - 247Sports: bot detection fingerprints TLS — Node fetch gets 403/406; the
   server routes 247 through the residential proxy (may still be blocked;
   check), local scripts must shell out to curl. Keep request volume polite.
+- Spotrac: same TLS block (403 to Node direct and via proxy — confirmed
+  2026-12-04; the daily cash sync has written nothing since 2026-11-18).
+  One-off pulls: read the page in the built-in browser, write the sheet
+  locally. The player page's current-contract block (`data-current-contract`)
+  is the source for practice-squad terms.
 
 ## Data
 
