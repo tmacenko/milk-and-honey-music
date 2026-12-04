@@ -13914,9 +13914,13 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
     });
     return Object.entries(agBy).map(([k, list]) => {
       const a = byName[k] || { name: list[0].player, level: list[0].level || 'College', position: '', college: '' };
+      const seasons = list.flatMap(x => agreementSeasons(x).map(z => z.season)).filter(Boolean);
+      const start = seasons.length ? Math.min(...seasons) : 0, end = seasons.length ? Math.max(...seasons) : 0, years = start ? end - start + 1 : 0;
+      const value = list.reduce((s, x) => s + x.guaranteed, 0);
       return {
         a, key: `ag-${k}`, agreements: list,
         yearly: list.reduce((s, x) => s + x.share.amount, 0), max: list.reduce((s, x) => s + x.share.max, 0),
+        start, end, years, value, avg: years ? value / years : value, maxValue: list.reduce((s, x) => s + x.max, 0),
         team: a.nflTeam || a.college || a.committedTo || '', levelFilter: a.level === 'NFL' ? 'NFL' : 'College',
         terms: [...new Set(list.map(x => x.type))].join(' + '),
       };
@@ -13932,8 +13936,14 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
       const manual = !!moneyNum(a.contractYearly), gtd = moneyNum(a.contractGuaranteed), tot = moneyNum(a.contractTotal);
       // A manual amount is for one season; Spotrac figures are current terms.
       if (manual && a.level !== 'NFL' && manualSeason(a) !== year) return;
+      const span = String(a.contractYears || '').match(/(\d{4})\D+(\d{4})/), cashYears = Object.keys(a.cashByYear || {}).map(Number).filter(Boolean);
+      const start = manual ? (manualSeason(a) || year) : span ? +span[1] : cashYears.length ? Math.min(...cashYears) : 0;
+      const end = manual ? start : span ? +span[2] : cashYears.length ? Math.max(...cashYears) : (start && parseInt(a.contractYears, 10) ? start + parseInt(a.contractYears, 10) - 1 : 0);
+      const years = start && end ? end - start + 1 : (parseInt(a.contractYears, 10) || 0);
+      const value = manual ? yearly : (tot || yearly * (years || 1));
       out.push({
-        a, key: `sp-${a.level}-${a.name}`, agreements: [], yearly, max: manual ? yearly : (tot || yearly), manual,
+        a, key: `sp-${a.level}-${a.name}`, agreements: [], yearly, max: yearly, manual,
+        start, end, years, value, avg: manual ? yearly : (moneyNum(a.contractAav) || (years ? value / years : value)), maxValue: value,
         team: a.nflTeam || a.college || '', levelFilter: a.level,
         terms: manual ? 'Manual' : [a.contractYears && (/[–-]/.test(String(a.contractYears)) ? String(a.contractYears) : `${a.contractYears} yrs`), gtd && `${fmt(gtd)} gtd`].filter(Boolean).join(' · ') || 'Spotrac',
       });
@@ -13952,7 +13962,9 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
   const list = deals.filter(passes);
   const sum = list.reduce((s, d) => s + d.yearly, 0);
   const sumMax = list.reduce((s, d) => s + d.max, 0);
-  const numOf = { yearly: d => d.yearly, max: d => d.max };
+  const sumValue = list.reduce((s, d) => s + d.value, 0);
+  const sumMaxValue = list.reduce((s, d) => s + d.maxValue, 0);
+  const numOf = { yearly: d => d.yearly, max: d => d.max, start: d => d.start, end: d => d.end, years: d => d.years, value: d => d.value, avg: d => d.avg, maxValue: d => d.maxValue };
   const sorted = [...list].sort((x, y) => {
     const cmp = (numOf[sortCol] ? numOf[sortCol](x) - numOf[sortCol](y)
       : sortCol === 'position' ? String(x.a.position || '').localeCompare(String(y.a.position || ''))
@@ -14052,7 +14064,8 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
   const filterLabel = [agent !== 'All' ? agent : null, posValue !== 'All' ? posValue : null, team !== 'All' ? team : null].filter(Boolean).join(', ') || 'All';
   const card = { background: G.surface, border: `1px solid ${G.cardBorder}`, boxShadow: G.cardShadow, borderRadius: 14, padding: 16 };
   const thStyle = (key, right) => ({ textAlign: right ? "right" : "left", padding: "10px 16px", fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: sortCol === key ? G.green : G.textTertiary, borderBottom: `1px solid ${G.surfaceBorder}`, cursor: "pointer", whiteSpace: "nowrap", userSelect: "none" });
-  const cols = isMobile ? [['player', 'Player'], ['yearly', '$ / Year', true]] : [['player', 'Player'], ['position', 'Position'], ['team', 'Team'], ['yearly', '$ / Year', true], ['max', 'Max', true], ['terms', 'Terms']];
+  const cols = isMobile ? [['player', 'Player'], ['value', 'Value', true]]
+    : [['player', 'Player'], ['position', 'Pos'], ['team', 'Team'], ['start', 'Start', true], ['end', 'End', true], ['years', 'Yrs', true], ['value', 'Value', true], ['avg', 'Avg / year', true], ['maxValue', 'Max', true]];
   const tableWrap = { background: G.surface, border: `1px solid ${G.cardBorder}`, boxShadow: G.cardShadow, borderRadius: 14, overflow: "hidden" };
   const empty = (msg) => <div style={{ padding: "34px 16px", textAlign: "center", color: G.textTertiary, fontSize: 13 }}>{msg}</div>;
   return (
@@ -14071,9 +14084,9 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
           { label: 'Received', value: receivedAll ? fmt(receivedAll) : '' },
           { label: 'Next payout', value: nextAmt ? fmt(nextAmt) : '', sub: nextDate ? fmtDay(nextDate) : '', wide: true },
         ] : [
-          { label: 'Total / year', value: sum ? fmt(sum) : '' },
-          { label: sumMax && sumMax !== sum ? 'Max' : 'Deals', value: sumMax && sumMax !== sum ? fmt(sumMax) : String(list.length) },
-          { label: 'Average / year', value: list.length ? fmt(sum / list.length) : '', wide: true },
+          { label: 'Total value', value: sumValue ? fmt(sumValue) : '', sub: sumMaxValue > sumValue ? `up to ${fmt(sumMaxValue)}` : '' },
+          { label: `${year} money`, value: sum ? fmt(sum) : '', sub: sumMax > sum ? `up to ${fmt(sumMax)}` : '' },
+          { label: 'Deals', value: String(list.length), wide: true },
         ]} />
       </div>
       {(() => {
@@ -14177,7 +14190,7 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
               <table style={{ borderCollapse: "collapse", width: "100%" }}>
                 <thead><tr>
                   {cols.map(([key, h, right]) => (
-                    <th key={key} onClick={() => { if (sortCol === key) setSortDir(dd => dd === 'asc' ? 'desc' : 'asc'); else { setSortCol(key); setSortDir(['yearly', 'max'].includes(key) ? 'desc' : 'asc'); } }} style={thStyle(key, right)}>
+                    <th key={key} onClick={() => { if (sortCol === key) setSortDir(dd => dd === 'asc' ? 'desc' : 'asc'); else { setSortCol(key); setSortDir(key in numOf ? 'desc' : 'asc'); } }} style={thStyle(key, right)}>
                       {h}{sortCol === key ? (sortDir === 'asc' ? ' ↑' : ' ↓') : ''}
                     </th>
                   ))}
@@ -14192,8 +14205,8 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
                           onMouseEnter={e => e.currentTarget.style.background = G.surfaceRaised}
                           onMouseLeave={e => e.currentTarget.style.background = open ? G.surfaceRaised : "transparent"}>
                           {isMobile ? (<>
-                            <td style={{ ...td, width: "100%", maxWidth: 0, whiteSpace: "normal" }}>{mIdent({ name: a.name, caption: [a.position, d.team, d.agreements.length ? d.terms : ''].filter(Boolean).join(' · '), photo: a.photoUrl })}</td>
-                            <td style={{ ...td, ...mNum, color: G.green, fontWeight: 700, fontSize: 14 }}>{fmt(d.yearly)}</td>
+                            <td style={{ ...td, width: "100%", maxWidth: 0, whiteSpace: "normal" }}>{mIdent({ name: a.name, caption: [a.position, d.team, d.start ? (d.end > d.start ? `${d.start}–${d.end}` : String(d.start)) : '', d.years > 1 ? `${d.years} yrs` : ''].filter(Boolean).join(' · '), photo: a.photoUrl })}</td>
+                            <td style={{ ...td, ...mNum, color: G.green, fontWeight: 700, fontSize: 14 }}>{fmt(d.value)}</td>
                           </>) : (<>
                             <td style={{ ...td, color: G.text, fontWeight: 600 }}>
                               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -14203,9 +14216,12 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
                             </td>
                             <td style={td}>{a.position || '—'}</td>
                             <td style={td}>{d.team || '—'}</td>
-                            <td style={{ ...td, ...mNum, color: G.text, fontWeight: 700 }}>{fmt(d.yearly)}</td>
-                            <td style={{ ...td, ...mNum, color: d.max > d.yearly ? G.text : G.textTertiary }}>{d.max ? fmt(d.max) : '—'}</td>
-                            <td style={td}>{d.agreements.length ? <span style={{ display: "inline-flex", gap: 6 }}>{[...new Set(d.agreements.map(x => x.type))].map(t => <span key={t}>{typeChip(t)}</span>)}</span> : d.terms}</td>
+                            <td style={{ ...td, ...mNum }}>{d.start || '—'}</td>
+                            <td style={{ ...td, ...mNum }}>{d.end || '—'}</td>
+                            <td style={{ ...td, ...mNum }}>{d.years || '—'}</td>
+                            <td style={{ ...td, ...mNum, color: G.text, fontWeight: 700 }}>{fmt(d.value)}</td>
+                            <td style={{ ...td, ...mNum }}>{d.avg ? fmt(d.avg) : '—'}</td>
+                            <td style={{ ...td, ...mNum, color: d.maxValue > d.value ? G.text : G.textTertiary }}>{d.maxValue ? fmt(d.maxValue) : '—'}</td>
                           </>)}
                         </tr>
                         {open && (
@@ -14213,7 +14229,7 @@ function ContractsPage({ isMobile, athletes, staff, user, onOpenAthlete }) {
                             <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: d.agreements.length ? 12 : 0, flexWrap: "wrap" }}>
                               {d.agreements.length ? (
                                 <div style={{ fontSize: 13, color: G.textSecondary }}>
-                                  <b style={{ color: G.text }}>{usd(d.yearly)}</b> guaranteed{d.max > d.yearly ? <> · up to <b style={{ color: G.text }}>{usd(d.max)}</b> with incentives</> : ''} · {year}
+                                  <b style={{ color: G.text }}>{usd(d.value)}</b> guaranteed{d.maxValue > d.value ? <> · up to <b style={{ color: G.text }}>{usd(d.maxValue)}</b> with incentives</> : ''}{d.years > 1 ? <> · <b style={{ color: G.text }}>{usd(d.yearly)}</b> in {year}</> : ''}
                                 </div>
                               ) : d.manual ? (
                                 <div style={{ fontSize: 13, color: G.textSecondary }}><b style={{ color: G.text }}>{usd(d.yearly)}</b> / yr · {manualSeason(a)} · entered on profile</div>
