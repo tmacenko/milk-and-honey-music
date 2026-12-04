@@ -2700,8 +2700,9 @@ function athleteSearchMatch(a, q) {
 //
 const DOC_SECTIONS = [['contracts', 'Contracts'], ['marketing', 'Marketing'], ['misc', 'Miscellaneous']];
 const BOX_DOCS_ENABLED = true;
-function DocsModule({ person, kind }) {
+function DocsModule({ person, kind, athlete, user, isMobile }) {
   const [data, setData] = useState(null);
+  const [readFiles, setReadFiles] = useState(null); // files dropped on Contracts → the contract reader
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [drag, setDrag] = useState('');
@@ -2738,6 +2739,9 @@ function DocsModule({ person, kind }) {
   }, [data, person, kind, load]);
   const uploadFiles = async (files, sub) => {
     if (!data || !files?.length || busy) return;
+    // A contract goes through the reader: terms land on Contracts and the
+    // file is saved under Contracts/<season> from there.
+    if (sub === 'contracts' && athlete && files.some(f => contractKind(f) !== 'other')) { setReadFiles(files); return; }
     setBusy(true);
     try {
       for (const f of files) {
@@ -2827,6 +2831,7 @@ function DocsModule({ person, kind }) {
             </div>
           );
         })}
+      {readFiles && <ContractModal athletes={[]} athlete={athlete} user={user} isMobile={isMobile} initialFiles={readFiles} onClose={() => { setReadFiles(null); load(); }} onSaved={() => load()} />}
 
       {preview && <BoxPreviewModal file={preview} onClose={() => setPreview(null)} />}
     </div>
@@ -5241,7 +5246,7 @@ function OverviewTab({ a, isMobile, pad, user, onSaved, canContracts, limited, m
           )}
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 20, minWidth: 0 }}>
-          {BOX_DOCS_ENABLED && <DocsModule person={a.name} kind="sports" />}
+          {BOX_DOCS_ENABLED && <DocsModule person={a.name} kind="sports" athlete={canContracts ? a : null} user={user} isMobile={isMobile} />}
           <Panel title="Marketability">
             <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
               <span style={{ fontSize: 24, fontWeight: 800, color: G.text, letterSpacing: "-0.03em", lineHeight: 1 }}>{mkt.score}</span>
@@ -13511,7 +13516,7 @@ async function contractFilePart(fl) {
 // `replace`: an existing agreement row — the form opens on its terms, a new
 // file read here overwrites them, and Save updates that row (paid marks on
 // unchanged payouts survive; the old Box file stays).
-function ContractModal({ athletes, athlete, user, isMobile, onClose, onSaved, replace }) {
+function ContractModal({ athletes, athlete, user, isMobile, onClose, onSaved, replace, initialFiles }) {
   const blank = () => ({ type: 'NIL', party: '', year: String(new Date().getFullYear()), start: '', end: '', guaranteed: '', notes: '', incentives: [], payouts: [] });
   const fromAgreement = (x) => ({
     type: x.type, party: x.party, year: String(x.year || new Date().getFullYear()), start: x.start, end: x.end, guaranteed: x.guaranteed ? String(x.guaranteed) : '', notes: x.notes || '',
@@ -13592,6 +13597,7 @@ function ContractModal({ athletes, athlete, user, isMobile, onClose, onSaved, re
     entries.forEach(readFiles);
   };
   const addManual = () => setItems(prev => [...prev, { id: `${Date.now()}-m`, files: [], status: 'manual', msg: '', pick: athlete || null, form: blank(), saved: false }]);
+  useEffect(() => { if (initialFiles?.length) addFiles(initialFiles); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const f = cur ? cur.form : null;
   const gtd = f ? numIn(f.guaranteed) : 0;
   const payoutSum = f ? f.payouts.reduce((s, p) => s + numIn(p.amount), 0) : 0;
