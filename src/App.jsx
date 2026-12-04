@@ -13819,7 +13819,7 @@ function AgreementList({ items, onChanged, onEdit, canEdit = true, isMobile }) {
               {total > 0 && <span style={{ color: G.textTertiary, fontVariantNumeric: "tabular-nums" }}>{usd(paid)} of {usd(total)} paid</span>}
               <div style={{ flex: 1 }} />
               {canEdit && onEdit && <button onClick={() => onEdit(x)} style={LINK_BTN}>Edit</button>}
-              {canEdit && isOpen && <button onClick={() => remove(x)} style={{ ...LINK_BTN, color: G.textTertiary }}>Remove</button>}
+              {canEdit && <button onClick={() => remove(x)} style={{ ...LINK_BTN, color: G.textTertiary }}>Delete</button>}
             </div>
             {isOpen && (
               <div style={{ marginTop: 10, borderTop: `1px solid ${G.surfaceBorder}` }}>
