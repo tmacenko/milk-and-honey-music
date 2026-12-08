@@ -871,6 +871,7 @@ function AthleteForm({ initial, onSave, onCancel, staffNames, canContracts = tru
   const linked = isHS ? !!String(form.profileUrl247 || '').trim() : !!String(form.espnId || '').trim();
   const sourceLabel = isHS ? '247Sports' : 'ESPN';
   const [linkCands, setLinkCands] = useState(null);
+  const [linkBlocked, setLinkBlocked] = useState(false);
   const [linkBusy, setLinkBusy] = useState(false);
   const doLinkSearch = async () => {
     if (!String(form.name || '').trim()) { alert('Enter their name first.'); return; }
@@ -882,7 +883,7 @@ function AthleteForm({ initial, onSave, onCancel, staffNames, canContracts = tru
       });
       const d = await r.json();
       if (!r.ok || d.error) throw new Error(d.error || 'Search failed');
-      setLinkCands(d.candidates || []);
+      setLinkCands(d.candidates || []); setLinkBlocked(!!d.blocked);
     } catch (e) { alert(e.message || 'Search failed'); }
     finally { setLinkBusy(false); }
   };
@@ -1078,7 +1079,7 @@ function AthleteForm({ initial, onSave, onCancel, staffNames, canContracts = tru
                     {linkBusy ? 'Searching…' : `🔍 Find ${sourceLabel} profile`}
                   </button>
                   {linkCands !== null && (linkCands.length === 0
-                    ? <div style={{ marginTop: 8, fontSize: 12, color: G.textTertiary, textAlign: "center" }}>No {sourceLabel} profile found — details can be filled in manually.</div>
+                    ? <div style={{ marginTop: 8, fontSize: 12, color: linkBlocked ? G.yellow : G.textTertiary, textAlign: "center" }}>{linkBlocked ? `${sourceLabel} is blocking the server right now — paste the profile URL below.` : `No ${sourceLabel} profile found — details can be filled in manually.`}</div>
                     : (
                       <div style={{ marginTop: 8, border: `1px solid ${G.surfaceBorder}`, borderRadius: 12, overflow: "hidden" }}>
                         {linkCands.map((c, i) => (
@@ -7091,6 +7092,7 @@ function RecruitForm({ headers, initial, defaultLevel, staff, onSave, onDelete, 
   const linked = level === 'College' ? !!f.espnId : !!f.url247;
   const [searching, setSearching] = useState(false);
   const [cands, setCands] = useState(null); // null = not searched yet; [] = nothing found
+  const [candsBlocked, setCandsBlocked] = useState(false); // [] because 247 refused the server, not because nobody matched
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -7107,7 +7109,7 @@ function RecruitForm({ headers, initial, defaultLevel, staff, onSave, onDelete, 
       });
       const d = await r.json();
       if (!r.ok || d.error) throw new Error(d.error || 'Search failed');
-      setCands(d.candidates || []);
+      setCands(d.candidates || []); setCandsBlocked(!!d.blocked);
     } catch (e) { alert(e.message || 'Search failed'); }
     finally { setSearching(false); }
   };
@@ -7192,7 +7194,7 @@ function RecruitForm({ headers, initial, defaultLevel, staff, onSave, onDelete, 
               {searching ? 'Searching…' : `🔍 Find ${sourceLabel} profile`}
             </button>
             {cands !== null && (cands.length === 0
-              ? <div style={{ marginTop: 8, fontSize: 12, color: G.textTertiary, textAlign: "center" }}>No {sourceLabel} profile found — fill in the details below.</div>
+              ? <div style={{ marginTop: 8, fontSize: 12, color: candsBlocked ? G.yellow : G.textTertiary, textAlign: "center" }}>{candsBlocked ? `${sourceLabel} is blocking the server right now — paste the profile URL below.` : `No ${sourceLabel} profile found — fill in the details below.`}</div>
               : (
                 <div style={{ marginTop: 8, border: `1px solid ${G.surfaceBorder}`, borderRadius: 12, overflow: "hidden" }}>
                   {cands.map((c, i) => (

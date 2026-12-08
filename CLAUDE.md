@@ -76,9 +76,14 @@ row hover highlight, own `overflow-x` container.
 - After every push: `curl -s https://www.milkandhoneyfamily.com | grep -o
   'assets/index-[^"]*\.js'` must match the local dist build before claiming
   a deploy landed.
-- 247Sports: bot detection fingerprints TLS — Node fetch gets 403/406; the
-  server routes 247 through the residential proxy (may still be blocked;
-  check), local scripts must shell out to curl. Keep request volume polite.
+- 247Sports: bot detection fingerprints TLS — Node fetch gets 403/406 or a
+  200 "Client Challenge" page; since 2026-11-05 the residential proxy is
+  challenged too, so nightly 247 ratings/photos/links and the "Find 247Sports
+  profile" button get nothing (the UI now says 247 is blocking rather than
+  "no match"). Fix = Decodo Web Data API key (DECODO_SCRAPE_TOKEN): both
+  `fetchText` (refresh-depth) and `lookupFetch` (athletes) fall through to it
+  on a challenge page. Until then, paste 247 URLs by hand. Local scripts must
+  use the built-in browser (curl is challenged too). Keep request volume polite.
 - NFL contracts sync from OverTheCap (overthecap.com serves plain Node
   fetches; `api/refresh-depth?task=cash`, parser `lib/nfl-pay.parseOtcPlayer`).
   One ajax POST (`action=get_player_search`) indexes every player; player

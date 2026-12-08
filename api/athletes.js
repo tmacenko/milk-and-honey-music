@@ -22,13 +22,31 @@ let rsProxyAgent = null, rsProxyFetch = null;
 if (process.env.PROXY_URL) {
   try { const u = require('undici'); rsProxyAgent = new u.ProxyAgent(process.env.PROXY_URL); rsProxyFetch = u.fetch; } catch { /* undici unavailable */ }
 }
+// 247 serves a JS "Client Challenge" page instead of data when it suspects a
+// bot — even through the residential proxy (since 2026-11-05). With Decodo's
+// Web Data API key the page is fetched by a real browser; without it the
+// error carries blocked = true so callers can say so instead of "no match".
 async function lookupFetch(url, viaProxy = false) {
   const opts = { headers: { 'User-Agent': LOOKUP_UA, 'Accept-Language': 'en-US,en;q=0.9' }, redirect: 'follow' };
   const useProxy = viaProxy && rsProxyAgent && rsProxyFetch;
   if (useProxy) opts.dispatcher = rsProxyAgent;
   const r = await (useProxy ? rsProxyFetch : fetch)(url, opts);
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  return r.text();
+  const is247 = /(^|\.)247sports\.com$/i.test(new URL(url).hostname);
+  const text = r.ok ? await r.text() : '';
+  if (!is247 || (r.ok && !/<title>\s*Client Challenge\s*<\/title>/i.test(text))) {
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return text;
+  }
+  if (process.env.DECODO_SCRAPE_TOKEN) {
+    const u = await fetch('https://data.decodo.com/v1/scrape', {
+      method: 'POST', headers: { Accept: 'application/json', Authorization: `Bearer ${process.env.DECODO_SCRAPE_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+    });
+    const d = await u.json().catch(() => null);
+    const html = d && (typeof d.content === 'string' ? d.content : (d.results && d.results[0] && d.results[0].content)) || '';
+    if (u.ok && html) return html;
+  }
+  const e = new Error('247Sports is blocking the server'); e.blocked = true; throw e;
 }
 // Same normalization the sync uses — suffix/punctuation-proof name compare.
 const lookupNameKey = (raw) => String(raw || '').toLowerCase()
@@ -83,6 +101,7 @@ async function searchHsRecruit(name, school, classOf) {
   const cls = parseInt(String(classOf || '').replace(/\D/g, ''), 10);
   const years = cls ? [cls] : [now, now + 1, now + 2, now + 3];
   const seen = new Set(), cands = [];
+  let blocked = 0;
   for (const y of years) {
     try {
       const body = await lookupFetch(`https://247sports.com/Season/${y}-Football/Recruits.json?Player.FullName=${encodeURIComponent(name)}`, true);
@@ -108,8 +127,10 @@ async function searchHsRecruit(name, school, classOf) {
           link: url,
         });
       }
-    } catch { /* year with no results or fetch hiccup — others may still hit */ }
+    } catch (e) { if (e && e.blocked) blocked++; /* else: a year with no results or a fetch hiccup — others may still hit */ }
   }
+  // Every year blocked → the caller says so rather than "no match".
+  if (blocked && blocked === years.length && !cands.length) { const out = []; out.blocked = true; return out; }
   // School match floats to the top (never filtered out — data entry varies).
   const sk = lookupSchoolKey(school);
   if (sk) cands.sort((a, b) => {
@@ -1367,7 +1388,7 @@ module.exports = async (req, res) => {
           : level === 'NFL'
           ? await searchEspnPlayer(String(name).trim(), 'nfl')
           : await searchHsRecruit(String(name).trim(), String(school || '').trim(), classOf);
-        return res.json({ candidates });
+        return res.json({ candidates, blocked: !!candidates.blocked });
       }
 
       // One-time sheet restructure (2026-07 cleanup), additive only:

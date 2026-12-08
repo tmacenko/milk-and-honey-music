@@ -125,11 +125,14 @@ function parseInterests(html) {
 }
 
 // Spotrac fingerprints the TLS handshake, so Node is refused (403) directly
-// AND through the residential proxy. Decodo's unblocking products fetch with
-// a real browser instead — either works, set whichever the plan includes:
+// AND through the residential proxy; 247 answers 200 with a JS "Client
+// Challenge" page instead of data (even via the proxy, since 2026-11-05).
+// Decodo's unblocking products fetch with a real browser — either works, set
+// whichever the plan includes:
 //   DECODO_SCRAPE_TOKEN  Web Data API key  → POST data.decodo.com/v1/scrape
 //   DECODO_UNBLOCKER_URL Site Unblocker proxy, https://user:pass@unblock.decodo.com:60000
-const UNBLOCK_HOSTS = /(^|\.)spotrac\.com$/i;
+const UNBLOCK_HOSTS = /(^|\.)(spotrac|247sports)\.com$/i;
+const CHALLENGE = /<title>\s*Client Challenge\s*<\/title>/i;
 let unblockerDispatcher = null;
 if (process.env.DECODO_UNBLOCKER_URL && proxyFetch) {
   try { const u = require('undici'); unblockerDispatcher = new u.ProxyAgent({ uri: process.env.DECODO_UNBLOCKER_URL, requestTls: { rejectUnauthorized: false }, proxyTls: { rejectUnauthorized: false } }); } catch { /* undici unavailable */ }
@@ -151,7 +154,7 @@ async function fetchUnblocked(url) {
     if (!r.ok) throw new Error(`Decodo unblocker HTTP ${r.status} for ${url}`);
     return r.text();
   }
-  throw new Error(`HTTP 403 for ${url} (needs DECODO_SCRAPE_TOKEN or DECODO_UNBLOCKER_URL)`);
+  throw new Error(`${new URL(url).hostname} blocks the server (needs DECODO_SCRAPE_TOKEN or DECODO_UNBLOCKER_URL) for ${url}`);
 }
 async function fetchText(url, viaProxy = false) {
   const opts = { headers: BROWSER_HEADERS, redirect: 'follow' };
@@ -164,9 +167,12 @@ async function fetchText(url, viaProxy = false) {
     const why = e.cause ? (e.cause.code || e.cause.message || '') : e.message;
     throw new Error(`fetch failed (${why}) for ${url}`);
   }
-  if (r.status === 403 && viaProxy && UNBLOCK_HOSTS.test(new URL(url).hostname)) return fetchUnblocked(url);
+  const guarded = viaProxy && UNBLOCK_HOSTS.test(new URL(url).hostname);
+  if (r.status === 403 && guarded) return fetchUnblocked(url);
   if (!r.ok) throw new Error(`HTTP ${r.status} for ${url}`);
-  return r.text();
+  const text = await r.text();
+  if (guarded && CHALLENGE.test(text)) return fetchUnblocked(url);
+  return text;
 }
 
 // Spotrac team contracts page → nameKey → {total, aav, gtd, years}.
