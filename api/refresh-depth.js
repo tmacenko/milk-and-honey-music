@@ -247,7 +247,7 @@ module.exports = async (req, res) => {
   const payWeeksRun = task === 'payweeks';
   const wants = (t) => task === 'all' || task === t || (boardOnly && t === 'hs') || (payWeeksRun && t === 'espn');
   // Browser-rendered Spotrac fetches are slow; the cash task gets the long budget (vercel.json: 300s).
-  const deadline = Date.now() + (String((req.query || {}).task || '') === 'cash' ? 270000 : 52000);
+  const deadline = Date.now() + (String((req.query || {}).task || '') === 'cash' ? 270000 : 240000); // vercel.json maxDuration 300
 
   try {
     const token = await getToken();
@@ -815,6 +815,9 @@ module.exports = async (req, res) => {
               if (comp) { const k = nameKey(name); rankTrend[k] = { ...(rankTrend[k] || { name }), ...comp }; }
               const iUrl = interestUrls[nameKey(name)];
               if (iUrl) { const list = parseInterests(await fetchText(iUrl, true)); if (list.length) ups.push(cellAt(offC, row, offersJson(list))); }
+              // Stamp the date only when 247 answered with data — a challenge
+              // page used to count as a refresh and hid a month of misses.
+              if (!found && !comp) { board.errors.push(`${name}: 247 returned no data`); return; }
               ups.push(cellAt(updC, row, today));
               bUpdates.push(...ups.filter(Boolean));
               board.refreshed++;
@@ -832,7 +835,11 @@ module.exports = async (req, res) => {
     // the same teams. Manual AppData values win at display time.
     const contracts = { teams: 0, matched: 0, errors: [] };
     const spotracUrlNow = {}; // player links found this run (AutoSync copy lags a read)
-    if (wants('contracts') || task === 'all') {
+    // Superseded by the OverTheCap sync (Module 4b); Spotrac only answers
+    // through a Decodo unblocker, so skip the 32 team pages without one.
+    const unblockerOn = !!(process.env.DECODO_SCRAPE_TOKEN || unblockerDispatcher);
+    if (!unblockerOn) contracts.skipped = 'Spotrac needs DECODO_SCRAPE_TOKEN; terms come from OverTheCap (cash task)';
+    if ((wants('contracts') || task === 'all') && unblockerOn) {
       const cTotCol = autoIdx('contractTotal'), cAavCol = autoIdx('contractAav'),
         cYrsCol = autoIdx('contractYears'), cGtdCol = autoIdx('contractGuaranteed'), cUrlCol = autoIdx('contractUrl');
       const teamSlug = t => String(t).toLowerCase().replace(/[^a-z0-9 ]/g, '').trim().replace(/\s+/g, '-');
