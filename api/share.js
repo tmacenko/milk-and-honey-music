@@ -22,6 +22,57 @@ const BLOB_PUBLIC = (() => {
 // info, past brand partners, high schoolers' 247 ratings or stats — can never
 // leak, whatever the browser sends.
 const PLAYER_SECTIONS = ['measurables', 'hometown', 'socials', 'interests', 'stats', 'depth', 'offers', 'film', 'contact'];
+// ── Live links ──────────────────────────────────────────────────────────────
+// A live players-share stores a rule instead of relying on the frozen list:
+// every open resolves it against the roster as the app shows it right now.
+//   season — next season's college roster (College clients minus seniors
+//            unless marked returning/out for that season, plus that class's
+//            high schoolers; portal entrants read "Transfer portal").
+//   names  — a fixed set of people whose details stay current.
+const LIVE_KINDS = ['season', 'names'];
+const athletesApi = require('./athletes');
+const nameKey = s => String(s || '').toLowerCase().replace(/[^a-z]/g, '');
+const parseReach = v => { if (!v) return 0; const t = String(v).trim().toUpperCase(); const n = parseFloat(t.replace(/[^0-9.]/g, '')) || 0; return t.includes('M') ? n * 1e6 : t.includes('K') ? n * 1e3 : n; };
+const classYear = a => a.espnClass || a.yearInSchool || '';
+const nextMark = (a, season) => { const m = String(a.nextSeason || '').match(/^(\d{4}):(returning|out)$/); return m && m[1] === String(season) ? m[2] : ''; };
+function liveOffers(a) {
+  let list = []; try { list = JSON.parse(a.offers247 || '[]'); } catch { list = []; }
+  const committedTo = String(a.committedTo || '').toLowerCase();
+  return (Array.isArray(list) ? list : []).filter(r => Array.isArray(r) && r[0]).map(r => ({ school: String(r[0]), logo: athletesApi.teamLogoFor('College', '', String(r[0]), '') || '', committed: /commit/i.test(String(r[2] || '')) || (!!committedTo && committedTo === String(r[0]).toLowerCase()) }));
+}
+// Same shape the share builder sends (mapPlayer in App.jsx).
+function livePlayer(a, portal) {
+  const p = a.level === 'College' ? portal.find(r => r.client === a.name && r.status !== 'withdrawn') : null;
+  const team = p ? (p.destination || 'Transfer portal') : (a.nflTeam || a.college || (a.level === 'High School' ? a.committedTo : '') || '');
+  return {
+    name: a.name, level: a.level, position: a.position, jerseyNumber: a.jerseyNumber, team, photoUrl: a.photoUrl, teamLogo: p ? '' : a.teamLogo,
+    height: a.height, weight: a.weight, year: a.level === 'College' ? classYear(a) : '', classOf: a.classOf, hometown: a.hometown,
+    instagram: a.instagram, twitter: a.twitter, tiktok: a.tiktok,
+    igFollowers: parseReach(a.igFollowers), twitterFollowers: parseReach(a.twitterFollowers), tiktokFollowers: parseReach(a.tiktokFollowers),
+    growth7d: a.growth7d, growth7dPct: a.growth7dPct, interests: a.interests,
+    espnId: a.level !== 'High School' ? a.espnId : '', depthRank: a.depthRank, depthPos: a.depthPos,
+    offers: a.level === 'High School' ? liveOffers(a) : undefined, filmUrl: a.level === 'High School' ? a.filmUrl : '',
+  };
+}
+async function resolveLive(live, on) {
+  const token = await athletesApi.getToken();
+  const [{ athletes }, portalData] = await Promise.all([
+    athletesApi.loadAthletes(token),
+    live.kind === 'season' ? athletesApi.sheetGet(token, "'TransferPortal'!A:S").catch(() => ({ values: [] })) : { values: [] },
+  ]);
+  const portal = athletesApi.parseRows(portalData).filter(r => String(r.season) === String(live.season));
+  let list;
+  if (live.kind === 'season') {
+    const season = live.season;
+    list = athletes.filter(a => (a.level === 'College' && (nextMark(a, season) === 'returning' || (nextMark(a, season) !== 'out' && classYear(a) !== 'Senior'))) || (a.level === 'High School' && String(a.classOf) === String(season)));
+    const byLast = n => { const w = String(n).toLowerCase().split(/\s+/); return `${w[w.length - 1]} ${w.slice(0, -1).join(' ')}`; };
+    list.sort((x, y) => byLast(x.name).localeCompare(byLast(y.name)));
+  } else {
+    const byKey = new Map(athletes.map(a => [nameKey(a.name), a]));
+    list = (live.names || []).map(n => byKey.get(nameKey(n))).filter(Boolean);
+  }
+  return list.slice(0, 150).map(a => sanitizePlayer(livePlayer(a, portal), on));
+}
 const str = (v, n = 120) => (v == null ? '' : String(v).slice(0, n));
 const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 const httpUrl = (v) => (/^https?:\/\//i.test(String(v || '').trim()) ? String(v).trim().slice(0, 400) : '');
@@ -1208,9 +1259,15 @@ module.exports = async function handler(req, res) {
         PLAYER_SECTIONS.forEach(k => { on[k] = !!(body.sections || {})[k]; });
         const athletes = (Array.isArray(body.athletes) ? body.athletes : []).slice(0, 150).filter(a => a && a.name).map(a => sanitizePlayer(a, on));
         if (!athletes.length) return res.status(400).json({ error: 'No players selected' });
+        const lv = body.live && typeof body.live === 'object' && LIVE_KINDS.includes(body.live.kind) ? body.live : null;
+        const live = !lv ? null : lv.kind === 'season'
+          ? { kind: 'season', season: parseInt(lv.season, 10) || 0 }
+          : { kind: 'names', names: (Array.isArray(lv.names) ? lv.names : []).slice(0, 150).map(n => str(n, 80)).filter(Boolean) };
+        if (live && live.kind === 'season' && !live.season) return res.status(400).json({ error: 'Bad season' });
         const id = crypto.randomBytes(8).toString('hex');
         const payload = {
-          id, type: 'players-share', v: 2, createdAt: new Date().toISOString(),
+          id, type: 'players-share', v: live ? 3 : 2, createdAt: new Date().toISOString(),
+          live, // the frozen `athletes` below is the fallback if a live resolve fails
           expiresAt: body.expiresAt && !isNaN(new Date(body.expiresAt)) ? new Date(body.expiresAt).toISOString() : null,
           audience: ['brand', 'coach', 'custom'].includes(body.audience) ? body.audience : 'custom',
           title: str(body.title, 100) || 'Milk & Honey Sports', note: str(body.note, 600),
@@ -1334,6 +1391,11 @@ module.exports = async function handler(req, res) {
       catch(e) { return res.status(500).json({ error: 'Failed to parse share data' }); }
       // Expired player links stop serving their data (not just a client check).
       if (data.type === 'players-share' && data.expiresAt && new Date(data.expiresAt) < new Date()) return res.status(410).json({ error: 'expired' });
+      if (data.type === 'players-share' && data.live) {
+        res.setHeader('Cache-Control', 'no-store');
+        try { data.athletes = await resolveLive(data.live, data.sections || {}); data.updatedAt = new Date().toISOString(); }
+        catch (e) { console.error('Live share resolve failed:', e.message); data.updatedAt = data.createdAt; } // snapshot from creation
+      }
 
       if (req.query.format === 'pdf') {
         try {
@@ -1367,3 +1429,5 @@ module.exports = async function handler(req, res) {
 
   return res.status(405).json({ error: 'Method not allowed' });
 };
+
+module.exports.resolveLive = resolveLive; // live links (also used by tests)

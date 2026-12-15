@@ -373,7 +373,7 @@ function mergeAthlete(row, ext, level) {
     committedTo: (level === 'High School' ? (row['Committed'] || row['Commitment'] || '') : '') || ext['committedTo'] || '',
     yearInSchool: ext['yearInSchool'] || '',
     espnClass: ext['espnClass'] || '',
-    nextSeason: ext['nextSeason'] || '', // staff-only: returning | out | '' — overrides the class-year rule on the season-roster share
+    nextSeason: ext['nextSeason'] || '', // staff-only: "YYYY:returning" | "YYYY:out" | '' — overrides the class-year rule on that season's roster share
     offers247: ext['offers247'] || '', // staff-only (not in PUBLIC_FIELDS): JSON [[school, offered, status]]
     draftYear: ext['draftYear'] || '',
     draftRound: ext['draftRound'] || '',
@@ -839,6 +839,51 @@ async function handleTabAction(token, body) {
   } else {
     throw new Error('Unknown tab action');
   }
+}
+
+// Every client with AppData + AutoSync merged (internal fields included —
+// callers strip for their audience). Shared with api/share.js for live links.
+async function loadAthletes(token) {
+  const [nfl, col, hs, app, auto, staffD, decks] = await Promise.all([
+    sheetGet(token, 'NFL!A:P'),
+    sheetGet(token, 'College!A:Q'),
+    sheetGet(token, 'Highschool!A:S'),
+    sheetGet(token, 'AppData!A:AZ'),
+    sheetGet(token, "'AutoSync'!A:AZ").catch(() => ({ values: [] })), // pre-migration tolerance
+    sheetGet(token, "'Staff'!A:E").catch(() => ({ values: [] })),    // name, role, (email), status, division — only names ever leave the server
+    getDecks().catch(() => null),
+  ]);
+  // Sports-facing agent lists (edit-form picker, page filters) only offer
+  // people who actually rep players: agents + marketing, plus Jake. Music
+  // managers and the other admins stay out.
+  const staffNames = (staffD.values || []).slice(1)
+    .filter(r => /^(agent|marketing)$/i.test(String(r[1] || '').trim()) || /^jake\s+presser$/i.test(String(r[0] || '').trim()))
+    .map(r => String(r[0] || '').trim()).filter(Boolean);
+
+  const appMap = {};
+  parseRows(app).forEach(r => { const k = (r['name'] || r['Name'] || '').toLowerCase().trim(); if (k) appMap[k] = r; });
+  // AutoSync (robot-owned followers + depth) overlays AppData values.
+  const autoMap = {};
+  parseRows(auto).forEach(r => { const k = (r['name'] || r['Name'] || '').toLowerCase().trim(); if (k) autoMap[k] = r; });
+  const lookup = name => {
+    const k = (name || '').toLowerCase().trim();
+    const base = appMap[k] || {};
+    const a = autoMap[k];
+    if (!a) return base;
+    const merged = { ...base };
+    for (const f of ['igFollowers', 'twitterFollowers', 'tiktokFollowers', 'depthRank', 'depthPos', 'espnTeam', 'espnHeight', 'espnWeight', 'espnJersey', 'photo247', 'growth7d', 'growth7dPct', 'growthDays', 'contractTotal', 'contractAav', 'contractYears', 'contractGuaranteed', 'contractUrl', 'positionCoach', 'espnStatus', 'espnClass', 'offers247', 'cashByYear', 'otcUrl', 'contractType', 'contractIncentives']) {
+      if (String(a[f] ?? '').trim() !== '') merged[f] = a[f];
+    }
+    return merged;
+  };
+
+  let athletes = [
+    ...parseRows(nfl).map(r => mergeAthlete(r, lookup(r['Name']), 'NFL')),
+    ...parseRows(col).map(r => mergeAthlete(r, lookup(r['Name']), 'College')),
+    ...parseRows(hs).map(r => mergeAthlete(r, lookup(r['Name']), 'High School')),
+  ].filter(a => a.name);
+  const appHeaders = (app?.values?.[0] || []).map(h => String(h || '').trim());
+  return { athletes, staffNames, appHeaders, staffD, decks };
 }
 
 module.exports = async (req, res) => {
@@ -1336,8 +1381,8 @@ module.exports = async (req, res) => {
       // Next-season eligibility call (share builder's season roster): AppData
       // nextSeason = returning | out | '' (blank = the class-year rule).
       if ((req.body || {}).action === 'next-season') {
-        const name = String((req.body || {}).name || '').trim(), value = String((req.body || {}).value ?? '');
-        if (!name || !['returning', 'out', ''].includes(value)) return res.status(400).json({ error: 'Bad request' });
+        const name = String((req.body || {}).name || '').trim(), value = String((req.body || {}).value ?? ''), season = parseInt((req.body || {}).season, 10);
+        if (!name || !['returning', 'out', ''].includes(value) || (value && !season)) return res.status(400).json({ error: 'Bad request' });
         const headers0 = ((await sheetGet(token, 'AppData!1:1')).values?.[0] || []).map(h => String(h || '').trim());
         const headers = await ensureTabCols(token, { title: 'AppData', ensureCols: ['nextSeason'] }, headers0);
         const app = await sheetGet(token, 'AppData!A:AZ');
@@ -1345,7 +1390,8 @@ module.exports = async (req, res) => {
         const col = headers.findIndex(h => h.toLowerCase() === 'nextseason');
         const rowNum = (app.values || []).findIndex((r, i) => i > 0 && String(r[nameCol] || '').trim().toLowerCase() === name.toLowerCase());
         if (rowNum < 1) return res.status(404).json({ error: 'Player not found' });
-        await sheetBatchUpdate(token, [{ range: `AppData!${colLetter(col)}${rowNum + 1}`, values: [[value]] }]);
+        // Stored as "2027:returning" — a call is for one season only.
+        await sheetBatchUpdate(token, [{ range: `AppData!${colLetter(col)}${rowNum + 1}`, values: [[value ? `${season}:${value}` : '']] }]);
         return res.json({ success: true });
       }
 
@@ -1601,46 +1647,8 @@ module.exports = async (req, res) => {
 
   try {
     const token = await getToken();
-    const [nfl, col, hs, app, auto, staffD, decks] = await Promise.all([
-      sheetGet(token, 'NFL!A:P'),
-      sheetGet(token, 'College!A:Q'),
-      sheetGet(token, 'Highschool!A:S'),
-      sheetGet(token, 'AppData!A:AZ'),
-      sheetGet(token, "'AutoSync'!A:AZ").catch(() => ({ values: [] })), // pre-migration tolerance
-      sheetGet(token, "'Staff'!A:E").catch(() => ({ values: [] })),    // name, role, (email), status, division — only names ever leave the server
-      getDecks().catch(() => null),
-    ]);
-    // Sports-facing agent lists (edit-form picker, page filters) only offer
-    // people who actually rep players: agents + marketing, plus Jake. Music
-    // managers and the other admins stay out.
-    const staffNames = (staffD.values || []).slice(1)
-      .filter(r => /^(agent|marketing)$/i.test(String(r[1] || '').trim()) || /^jake\s+presser$/i.test(String(r[0] || '').trim()))
-      .map(r => String(r[0] || '').trim()).filter(Boolean);
-
-    const appMap = {};
-    parseRows(app).forEach(r => { const k = (r['name'] || r['Name'] || '').toLowerCase().trim(); if (k) appMap[k] = r; });
-    // AutoSync (robot-owned followers + depth) overlays AppData values.
-    const autoMap = {};
-    parseRows(auto).forEach(r => { const k = (r['name'] || r['Name'] || '').toLowerCase().trim(); if (k) autoMap[k] = r; });
-    const lookup = name => {
-      const k = (name || '').toLowerCase().trim();
-      const base = appMap[k] || {};
-      const a = autoMap[k];
-      if (!a) return base;
-      const merged = { ...base };
-      for (const f of ['igFollowers', 'twitterFollowers', 'tiktokFollowers', 'depthRank', 'depthPos', 'espnTeam', 'espnHeight', 'espnWeight', 'espnJersey', 'photo247', 'growth7d', 'growth7dPct', 'growthDays', 'contractTotal', 'contractAav', 'contractYears', 'contractGuaranteed', 'contractUrl', 'positionCoach', 'espnStatus', 'espnClass', 'offers247', 'cashByYear', 'otcUrl', 'contractType', 'contractIncentives']) {
-        if (String(a[f] ?? '').trim() !== '') merged[f] = a[f];
-      }
-      return merged;
-    };
-
-    let athletes = [
-      ...parseRows(nfl).map(r => mergeAthlete(r, lookup(r['Name']), 'NFL')),
-      ...parseRows(col).map(r => mergeAthlete(r, lookup(r['Name']), 'College')),
-      ...parseRows(hs).map(r => mergeAthlete(r, lookup(r['Name']), 'High School')),
-    ].filter(a => a.name);
-
-    const appHeaders = (app?.values?.[0] || []).map(h => String(h || '').trim());
+    const { athletes: allAthletes, staffNames, appHeaders, staffD, decks } = await loadAthletes(token);
+    let athletes = allAthletes;
     const publicColumnExists = appHeaders.some(h => h.toLowerCase() === 'public');
 
     const { configured, admin } = authState(req);
@@ -1668,3 +1676,7 @@ module.exports = async (req, res) => {
 };
 
 module.exports.teamLogoFor = teamLogoFor;
+module.exports.loadAthletes = loadAthletes;
+module.exports.getToken = getToken;
+module.exports.sheetGet = sheetGet;
+module.exports.parseRows = parseRows;

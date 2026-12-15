@@ -146,6 +146,7 @@ function list() {
   return `${header()}<div class="wrap">
     <div class="top"><h1>${esc(data.title)}</h1><div class="seg"><button data-v="table" class="${view === 'table' ? 'on' : ''}">Table</button><button data-v="cards" class="${view === 'cards' ? 'on' : ''}">Cards</button></div></div>
     ${data.note ? `<div class="note">${esc(data.note)}</div>` : ''}
+    ${data.live ? `<div style="font-size:12px;color:var(--text3);margin-top:8px"><span style="display:inline-block;width:7px;height:7px;border-radius:99px;background:var(--green);margin-right:6px;vertical-align:1px"></span>Live · updated ${esc(new Date(data.updatedAt || data.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</div>` : ''}
     ${levels.length > 1 ? `<div class="bar"><div class="tabs">${['All', ...levels].map(l => `<button class="tab${l === level ? ' on' : ''}" data-l="${esc(l)}">${esc(l)}</button>`).join('')}</div></div>` : ''}
     ${view === 'table' ? table(shown) : `<div class="grid">${shown.map(card).join('')}</div>`}
     ${foot()}
@@ -245,7 +246,7 @@ window.addEventListener('hashchange', render);
   const id = new URLSearchParams(location.search).get('id');
   if (!id || !/^[a-f0-9]{8,32}$/.test(id)) { err = 'invalid'; return render(); }
   try {
-    const r = await fetch('/api/share?id=' + encodeURIComponent(id));
+    const r = await fetch('/api/share?id=' + encodeURIComponent(id), { cache: 'no-store' });
     if (r.status === 410) err = 'expired';
     else if (!r.ok) err = 'notfound';
     else {

@@ -873,6 +873,30 @@ function AthleteForm({ initial, onSave, onCancel, staffNames, canContracts = tru
   const [linkCands, setLinkCands] = useState(null);
   const [linkBlocked, setLinkBlocked] = useState(false);
   const [linkBusy, setLinkBusy] = useState(false);
+  // New athletes: the Name field searches the player database (the same one
+  // Prospects uses) and a pick fills level, position, school, size, hometown,
+  // class and ESPN id, so the nightly syncs attach from day one.
+  const isNew = !String(initial.name || '').trim();
+  const [px, setPx] = useState(PROSPECTS.data);
+  useEffect(() => { if (isNew && !px) loadProspectData(false).then(setPx).catch(() => {}); }, [isNew, px]);
+  const [dbOpen, setDbOpen] = useState(false);
+  const dbHits = useMemo(() => {
+    if (!isNew || !dbOpen || !px) return [];
+    const t = String(form.name || '').trim().toLowerCase();
+    if (t.length < 3) return [];
+    const starts = (p) => p.name.toLowerCase().startsWith(t);
+    return px.players.filter(p => p.name.toLowerCase().includes(t)).sort((a, b) => (starts(b) ? 1 : 0) - (starts(a) ? 1 : 0) || a.name.localeCompare(b.name)).slice(0, 8);
+  }, [isNew, dbOpen, px, form.name]);
+  const pickDb = (p) => {
+    setForm(f => ({
+      ...f, name: p.name, level: p.isHs ? 'High School' : 'College', position: p.pos || f.position,
+      college: p.isHs ? (p.hs || '') : (p.team || ''), espnId: p.isHs ? f.espnId : String(p.id || ''),
+      height: p.ht > 0 ? pxHt(p.ht) : f.height, weight: p.wt ? String(p.wt) : f.weight,
+      hometown: p.city && p.st ? `${p.city}, ${p.st}` : f.hometown,
+      classOf: p.isHs ? String(p.hsClass || '') : f.classOf, committedTo: p.isHs ? (p.commit || '') : f.committedTo,
+    }));
+    setDbOpen(false);
+  };
   const doLinkSearch = async () => {
     if (!String(form.name || '').trim()) { alert('Enter their name first.'); return; }
     setLinkBusy(true); setLinkCands(null);
@@ -1021,8 +1045,21 @@ function AthleteForm({ initial, onSave, onCancel, staffNames, canContracts = tru
           </div>
 
           {section('basics', 'Basics', <>
-            <div style={{ gridColumn: "1/-1" }}>
-              <Field label="Name"><Input value={form.name} onChange={e => set('name', e.target.value)} placeholder="Full name" /></Field>
+            <div style={{ gridColumn: "1/-1", position: "relative" }} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setDbOpen(false); }}>
+              <Field label="Name"><Input value={form.name} onChange={e => { set('name', e.target.value); setDbOpen(true); }} placeholder={isNew ? 'Search the player database' : 'Full name'} /></Field>
+              {dbHits.length > 0 && (
+                <div style={{ position: "absolute", left: 0, right: 0, top: "100%", zIndex: 5, background: G.surface, border: `1px solid ${G.surfaceBorder}`, borderRadius: 10, boxShadow: G.shadowLg, overflow: "hidden" }}>
+                  {dbHits.map(p => (
+                    <button key={p.id} type="button" onClick={() => pickDb(p)}
+                      style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", padding: "8px 10px", border: "none", borderTop: `1px solid ${G.surfaceBorder}`, background: "transparent", cursor: "pointer", textAlign: "left", fontFamily: ff }}
+                      onMouseEnter={e => { e.currentTarget.style.background = G.surfaceRaised; }} onMouseLeave={e => { e.currentTarget.style.background = "transparent"; }}>
+                      {(p.logo || p.commitLogo) ? <img src={pxEspnLogo(p.logo || p.commitLogo)} alt="" style={{ width: 20, height: 20, objectFit: "contain", flexShrink: 0 }} /> : <span style={{ width: 20, flexShrink: 0 }} />}
+                      <span style={{ fontSize: 13, fontWeight: 700, color: G.text, whiteSpace: "nowrap" }}>{p.name}</span>
+                      <span style={{ fontSize: 11.5, color: G.textTertiary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{[p.pos, p.isHs ? (p.hs || [p.city, p.st].filter(Boolean).join(', ')) : p.team, p.isHs ? `Class of ${p.hsClass}` : PX_CLASS[Math.min(p.yr || 0, 5)]].filter(Boolean).join(' · ')}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
             <div style={{ gridColumn: "1/-1" }}>
               <Field label="Level">
@@ -12907,6 +12944,7 @@ function SportsSharePage({ athletes, isMobile, staff, user }) {
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
   const [expiry, setExpiry] = useState('30');
+  const [live, setLive] = useState(false); // link resolves against the current roster on every open
   const [busy, setBusy] = useState('');
   const [link, setLink] = useState(null);
   const [copied, setCopied] = useState(false);
@@ -12923,7 +12961,8 @@ function SportsSharePage({ athletes, isMobile, staff, user }) {
   const portalRow = (a) => (a.level === 'College' && portal ? portal.find(r => r.client === a.name && r.status !== 'withdrawn') : null);
   const teamOf = (a) => { const p = portalRow(a); return p ? (p.destination || 'Transfer portal') : (a.nflTeam || a.college || (a.level === 'High School' ? a.committedTo : '') || ''); };
   const [nextMarks, setNextMarks] = useState({});
-  const nextOf = (a) => (nextMarks[a.name] !== undefined ? nextMarks[a.name] : (a.nextSeason || ''));
+  // Marks are per season ("2027:returning"); another season's mark is ignored.
+  const nextOf = (a) => { const m = String(nextMarks[a.name] !== undefined ? nextMarks[a.name] : (a.nextSeason || '')).match(/^(\d{4}):(returning|out)$/); return m && m[1] === String(season) ? m[2] : ''; };
   const classYear = (a) => a.espnClass || a.yearInSchool || '';
   const seniors = useMemo(() => athletes.filter(a => a.level === 'College' && classYear(a) === 'Senior'), [athletes]);
   const eligible = (a) => nextOf(a) === 'returning' || (nextOf(a) !== 'out' && classYear(a) !== 'Senior');
@@ -12934,9 +12973,9 @@ function SportsSharePage({ athletes, isMobile, staff, user }) {
     if (marking) return;
     setMarking(a.name); setErr('');
     try {
-      const r = await fetch('/api/athletes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'next-season', name: a.name, value }) });
+      const r = await fetch('/api/athletes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'next-season', name: a.name, value, season }) });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Couldn’t save');
-      setNextMarks(m => ({ ...m, [a.name]: value }));
+      setNextMarks(m => ({ ...m, [a.name]: value ? `${season}:${value}` : '' }));
       // Only seniors are marked, so anything but Returning leaves them off.
       if (value === 'returning') addNames([a.name]);
       else { setPicked(p => p.filter(n => n !== a.name)); setLink(null); }
@@ -13082,7 +13121,7 @@ function SportsSharePage({ athletes, isMobile, staff, user }) {
     } catch { /* fall back below */ }
     try {
       const expiresAt = expiry === 'never' ? null : new Date(Date.now() + parseInt(expiry, 10) * 864e5).toISOString();
-      const r = await fetch('/api/share', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'players-share', audience, title: title.trim() || autoTitle, note: note.trim(), sections: on, expiresAt, athletes: pickedList.map(mapPlayer) }) });
+      const r = await fetch('/api/share', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'players-share', audience, title: title.trim() || autoTitle, note: note.trim(), sections: on, expiresAt, athletes: pickedList.map(mapPlayer), live: live ? (seasonMode ? { kind: 'season', season } : { kind: 'names', names: picked }) : null }) });
       const d = await r.json();
       if (!r.ok || !d.url) throw new Error(d.error || 'Couldn’t create the link');
       resolveUrl(d.url);
@@ -13246,6 +13285,8 @@ function SportsSharePage({ athletes, isMobile, staff, user }) {
               <label style={{ display: "block" }}><div style={{ ...eyebrow, marginBottom: 4 }}>Title</div><input value={title} onChange={e => { setTitle(e.target.value); setLink(null); }} placeholder={autoTitle} style={{ ...sel, width: "100%", boxSizing: "border-box" }} /></label>
               <label style={{ display: "block" }}><div style={{ ...eyebrow, marginBottom: 4 }}>Note</div><textarea value={note} onChange={e => { setNote(e.target.value); setLink(null); }} rows={3} placeholder="Optional" style={{ ...sel, width: "100%", boxSizing: "border-box", resize: "vertical" }} /></label>
               <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: G.textSecondary }}>Link expires<select value={expiry} onChange={e => { setExpiry(e.target.value); setLink(null); }} style={sel}><option value="7">in 7 days</option><option value="30">in 30 days</option><option value="90">in 90 days</option><option value="never">never</option></select></label>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: G.textSecondary, cursor: "pointer" }}><input type="checkbox" checked={live} onChange={e => { setLive(e.target.checked); if (e.target.checked) setExpiry('never'); setLink(null); }} />Keeps updating</label>
+              {live && <div style={{ fontSize: 11.5, color: G.textTertiary, marginTop: -6 }}>{seasonMode ? `Follows the ${season} college roster as it changes.` : 'Shows these players’ current details every time it’s opened.'}</div>}
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <button onClick={createLink} disabled={!ready || !!busy} style={btn(true, !ready || !!busy)}>{busy === 'link' ? 'Creating…' : 'Create link'}</button>
                 <button onClick={downloadPdfFile} disabled={!ready || !!busy} style={btn(false, !ready || !!busy)}>{busy === 'pdf' ? 'Preparing…' : 'Download PDF'}</button>
@@ -13253,7 +13294,7 @@ function SportsSharePage({ athletes, isMobile, staff, user }) {
               {err && <div style={{ fontSize: 12.5, color: G.red }}>{err}</div>}
               {link && (
                 <div style={{ border: `1px solid ${G.greenBorder}`, background: G.greenSubtle, borderRadius: 12, padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: G.text }}>Link ready</div>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: G.text }}>{live ? 'Live link ready' : 'Link ready'}</div>
                   <div style={{ fontSize: 12.5, color: G.textSecondary, wordBreak: "break-all" }}>{link}</div>
                   <div style={{ display: "flex", gap: 8 }}>
                     <button onClick={() => navigator.clipboard.writeText(link).then(() => setCopied(true)).catch(() => {})} style={btn(true, false)}>{copied ? 'Copied ✓' : 'Copy link'}</button>
