@@ -13020,6 +13020,11 @@ function SportsSharePage({ athletes, isMobile, staff, user }) {
   // under the college they're headed to (or Uncommitted), not their high school.
   const teamOf = (a) => { const p = portalRow(a); if (p) return p.destination || a.college || ''; if (seasonMode && a.level === 'High School') return a.committedTo || 'Uncommitted'; return a.nflTeam || a.college || ''; };
   const portalOf = (a) => { const p = portalRow(a); return p ? { portal: p.destination ? 'committed' : 'in portal', portalFrom: p.origin || a.college || '', portalTo: p.destination || '' } : {}; };
+  // Season roster: everyone's year as of next season — a high schooler is a
+  // College Freshman, a Freshman a Sophomore, a returning Senior stays Senior.
+  const NEXT_YEAR = { Freshman: 'Sophomore', Sophomore: 'Junior', Junior: 'Senior', Senior: 'Senior' };
+  const levelOf = (a) => (seasonMode && a.level === 'High School' ? 'College' : a.level);
+  const yearOf = (a) => (seasonMode ? (a.level === 'High School' ? 'Freshman' : NEXT_YEAR[classYear(a)] || classYear(a)) : a.level === 'College' ? classYear(a) : '');
   const logoOf = (a) => { const p = portalRow(a); if (p && p.destination) { const t = px ? pxTeamByName(px, p.destination) : ''; return t && px.teamInfo[t] ? pxEspnLogo(px.teamInfo[t].logo) : ''; } return a.teamLogo || ''; };
   const [nextMarks, setNextMarks] = useState({});
   // Marks are per season ("2027:returning"); another season's mark is ignored.
@@ -13154,9 +13159,9 @@ function SportsSharePage({ athletes, isMobile, staff, user }) {
     return ['Milk & Honey Sports', ...words, noun].filter(Boolean).join(' ');
   })();
   const mapPlayer = (a) => ({
-    name: a.name, level: a.level, position: a.position, jerseyNumber: a.jerseyNumber, team: teamOf(a), ...portalOf(a),
+    name: a.name, level: levelOf(a), position: a.position, jerseyNumber: a.jerseyNumber, team: teamOf(a), ...portalOf(a),
     photoUrl: a.photoUrl, teamLogo: logoOf(a), height: a.height, weight: a.weight,
-    year: a.level === 'College' ? (a.espnClass || a.yearInSchool || '') : '', classOf: a.classOf, hometown: a.hometown,
+    year: yearOf(a), classOf: seasonMode ? '' : a.classOf, hometown: a.hometown,
     instagram: a.instagram, twitter: a.twitter, tiktok: a.tiktok,
     igFollowers: parseReach(a.igFollowers), twitterFollowers: parseReach(a.twitterFollowers), tiktokFollowers: parseReach(a.tiktokFollowers),
     growth7d: a.growth7d, growth7dPct: a.growth7dPct, interests: a.interests,
@@ -13204,7 +13209,7 @@ function SportsSharePage({ athletes, isMobile, staff, user }) {
         action: 'roster-table-pdf', title: title.trim() || autoTitle, subtitle: '',
         teamLabel: hasNfl && hasAm ? 'Team / School' : hasNfl ? 'Team' : 'School',
         include: { position: true, class: !!on.measurables, team: true, level: new Set(pickedList.map(a => a.level)).size > 1, agent: false, reach: !!on.socials },
-        rows: pickedList.map(a => ({ name: a.name, photoUrl: a.photoUrl || '', level: a.level || '', position: a.position || '', class: a.level === 'College' ? (a.espnClass || a.yearInSchool || '') : a.level === 'High School' ? String(a.classOf || '') : '', team: teamOf(a), teamLogo: logoOf(a), agent: '', reach: athleteReach(a) })),
+        rows: pickedList.map(a => ({ name: a.name, photoUrl: a.photoUrl || '', level: a.level || '', position: a.position || '', class: seasonMode ? yearOf(a) : a.level === 'College' ? (a.espnClass || a.yearInSchool || '') : a.level === 'High School' ? String(a.classOf || '') : '', team: teamOf(a), teamLogo: logoOf(a), agent: '', reach: athleteReach(a) })),
       }) });
       if (!r.ok) throw new Error('Couldn’t make the PDF');
       const blob = await r.blob();
@@ -13309,7 +13314,7 @@ function SportsSharePage({ athletes, isMobile, staff, user }) {
                       <Avatar name={a.name} photoUrl={a.photoUrl} size={28} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: 13, fontWeight: 600, color: G.text }}>{a.name}{a.board && <span style={{ marginLeft: 8, fontSize: 10, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: G.textTertiary }}>Board</span>}</div>
-                        <div style={{ fontSize: 11.5, color: G.textTertiary }}>{[a.position, a.nflTeam || a.college, a.level].filter(Boolean).join(' · ')}</div>
+                        <div style={{ fontSize: 11.5, color: G.textTertiary }}>{(seasonMode ? [a.position, teamOf(a), yearOf(a)] : [a.position, a.nflTeam || a.college, a.level]).filter(Boolean).join(' · ')}</div>
                       </div>
                       <button onClick={() => { setPicked(p => p.filter(n => n !== a.name)); setLink(null); }} aria-label={`Remove ${a.name}`} style={{ ...btn(false, false), padding: "4px 8px" }}>×</button>
                     </div>

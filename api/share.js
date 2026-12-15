@@ -47,10 +47,15 @@ function livePlayer(a, portal, seasonRoster) {
   // season roster lists a high schooler under the college they're headed to.
   const team = p ? (p.destination || a.college || '') : seasonRoster && a.level === 'High School' ? (a.committedTo || 'Uncommitted') : (a.nflTeam || a.college || '');
   const teamLogo = p && p.destination ? (athletesApi.teamLogoFor('College', '', p.destination, '') || '') : a.teamLogo;
+  // Season roster: everyone's year as of next season (HS senior → College Freshman).
+  const NEXT_YEAR = { Freshman: 'Sophomore', Sophomore: 'Junior', Junior: 'Senior', Senior: 'Senior' };
+  const hs = a.level === 'High School';
+  const level = seasonRoster && hs ? 'College' : a.level;
+  const year = seasonRoster ? (hs ? 'Freshman' : NEXT_YEAR[classYear(a)] || classYear(a)) : a.level === 'College' ? classYear(a) : '';
   return {
-    name: a.name, level: a.level, position: a.position, jerseyNumber: a.jerseyNumber, team, photoUrl: a.photoUrl, teamLogo,
+    name: a.name, level, position: a.position, jerseyNumber: a.jerseyNumber, team, photoUrl: a.photoUrl, teamLogo,
     portal: p ? (p.destination ? 'committed' : 'in portal') : '', portalFrom: p ? (p.origin || a.college || '') : '', portalTo: p ? (p.destination || '') : '',
-    height: a.height, weight: a.weight, year: a.level === 'College' ? classYear(a) : '', classOf: a.classOf, hometown: a.hometown,
+    height: a.height, weight: a.weight, year, classOf: seasonRoster ? '' : a.classOf, hometown: a.hometown,
     instagram: a.instagram, twitter: a.twitter, tiktok: a.tiktok,
     igFollowers: parseReach(a.igFollowers), twitterFollowers: parseReach(a.twitterFollowers), tiktokFollowers: parseReach(a.tiktokFollowers),
     growth7d: a.growth7d, growth7dPct: a.growth7dPct, interests: a.interests,
