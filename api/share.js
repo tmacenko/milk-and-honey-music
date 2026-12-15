@@ -43,10 +43,13 @@ function liveOffers(a) {
 // Same shape the share builder sends (mapPlayer in App.jsx).
 function livePlayer(a, portal, seasonRoster) {
   const p = a.level === 'College' ? portal.find(r => r.client === a.name && r.status !== 'withdrawn') : null;
-  // Season roster: a high schooler is listed under the college they're headed to.
-  const team = p ? (p.destination || 'Transfer portal') : seasonRoster && a.level === 'High School' ? (a.committedTo || 'Uncommitted') : (a.nflTeam || a.college || '');
+  // Portal entrants keep the school they're leaving until they commit; the
+  // season roster lists a high schooler under the college they're headed to.
+  const team = p ? (p.destination || a.college || '') : seasonRoster && a.level === 'High School' ? (a.committedTo || 'Uncommitted') : (a.nflTeam || a.college || '');
+  const teamLogo = p && p.destination ? (athletesApi.teamLogoFor('College', '', p.destination, '') || '') : a.teamLogo;
   return {
-    name: a.name, level: a.level, position: a.position, jerseyNumber: a.jerseyNumber, team, photoUrl: a.photoUrl, teamLogo: p ? '' : a.teamLogo,
+    name: a.name, level: a.level, position: a.position, jerseyNumber: a.jerseyNumber, team, photoUrl: a.photoUrl, teamLogo,
+    portal: p ? (p.destination ? 'committed' : 'in portal') : '', portalFrom: p ? (p.origin || a.college || '') : '', portalTo: p ? (p.destination || '') : '',
     height: a.height, weight: a.weight, year: a.level === 'College' ? classYear(a) : '', classOf: a.classOf, hometown: a.hometown,
     instagram: a.instagram, twitter: a.twitter, tiktok: a.tiktok,
     igFollowers: parseReach(a.igFollowers), twitterFollowers: parseReach(a.twitterFollowers), tiktokFollowers: parseReach(a.tiktokFollowers),
@@ -83,6 +86,9 @@ function sanitizePlayer(a, on) {
     name: str(a.name, 80), level: str(a.level, 20), position: str(a.position, 20), jerseyNumber: str(a.jerseyNumber, 4),
     team: str(a.team, 80), photoUrl: httpUrl(a.photoUrl), teamLogo: httpUrl(a.teamLogo),
   };
+  // Transfer portal entry (public record): in portal | committed, plus the
+  // school either side, so the page can tag "Transfer portal" / "Transfer from …".
+  if (['in portal', 'committed'].includes(a.portal)) { o.portal = a.portal; o.portalFrom = str(a.portalFrom, 80); o.portalTo = str(a.portalTo, 80); }
   if (on.measurables) {
     o.height = str(a.height, 12); o.weight = str(a.weight, 12);
     o.year = hs ? str(a.classOf, 4) : a.level === 'College' ? str(a.year, 20) : '';

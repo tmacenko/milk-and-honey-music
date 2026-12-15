@@ -7308,7 +7308,28 @@ const PX_STATS = [
 ];
 const PX_STAT_LABEL = Object.fromEntries(PX_STATS);
 const PX_DEFAULT_SORT = { QB: 'passYds', RB: 'rushYds', WR: 'recYds', TE: 'recYds', DL: 'sacks', LB: 'tkl', DB: 'tkl', 'K/P': 'fgm' };
-const PX_EMPTY = { q: '', team: '', groups: [], tiers: [], conf: '', classes: [], htMin: 0, htMax: 0, wtMin: '', wtMax: '', st: '', near: '', miles: 0, hs: '', stars: 0, spTop: 0, scope: 'season', rules: [], cols: null, outperf: false };
+// The college season a "next season" roster is for — also the transfer
+// portal cycle in progress (Dec 2026 → 2027, through July 2027 → 2027, Aug
+// 2027 → 2028).
+const nextCollegeSeason = (d = new Date()) => d.getFullYear() + (d.getMonth() >= 7 ? 1 : 0);
+// Transfer portal entries for one cycle (api/portal — the TransferPortal tab,
+// synced from CFBD every 3 hours), fetched once per session and shared by the
+// share builder, Prospect Search and team pages. The weekly prospects build
+// carries its own copy (data.portal) for Team Fit; this one is fresher.
+const PORTAL = { season: 0, rows: null, promise: null };
+function loadPortal(season) {
+  if (PORTAL.season === season && (PORTAL.rows || PORTAL.promise)) return PORTAL.rows ? Promise.resolve(PORTAL.rows) : PORTAL.promise;
+  PORTAL.season = season; PORTAL.rows = null;
+  PORTAL.promise = fetch(`/api/portal?season=${season}`).then(r => (r.ok ? r.json() : null)).then(d => { PORTAL.rows = (d && d.rows) || []; return PORTAL.rows; }).catch(() => { PORTAL.rows = []; return PORTAL.rows; });
+  return PORTAL.promise;
+}
+function usePortal(season) {
+  const [rows, setRows] = useState(PORTAL.season === season ? PORTAL.rows : null);
+  useEffect(() => { let on = true; loadPortal(season).then(r => { if (on) setRows(r); }); return () => { on = false; }; }, [season]);
+  return rows;
+}
+const portalEntryKey = (name, school) => `${pxNameKey(name)}|${pxNameKey(school)}`;
+const PX_EMPTY = { q: '', team: '', groups: [], tiers: [], conf: '', classes: [], portal: false, htMin: 0, htMax: 0, wtMin: '', wtMax: '', st: '', near: '', miles: 0, hs: '', stars: 0, spTop: 0, scope: 'season', rules: [], cols: null, outperf: false };
 // ── Production score ─────────────────────────────────────────────────────────
 // Rebuilt 2026-09-30 after two flaws in the first version (season-total
 // volume): corners scored mostly on tackles (being thrown at), and punters on
@@ -7957,6 +7978,11 @@ function ProspectSearch({ isMobile, user, athletes, staff }) {
     return m;
   }, [athletes, board.data]);
   const tagFor = (p) => ours[p.isHs ? 'n:' + p.name.toLowerCase().replace(/[^a-z]/g, '') : p.id];
+  // This cycle's transfer portal (fresh from api/portal) keyed by name + the
+  // school they're leaving, so a same-name player elsewhere doesn't match.
+  const portalRows = usePortal(nextCollegeSeason());
+  const portalMap = useMemo(() => { const m = {}; (portalRows || []).forEach(r => { if (r.status !== 'withdrawn') m[portalEntryKey(r.name, r.origin)] = r; }); return m; }, [portalRows]);
+  const portalOf = (p) => (p.isHs ? null : portalMap[portalEntryKey(p.name, p.team)]);
 
   // Search suggestions: the same text could be a name, a school, a hometown
   // or a high school — let the person say which instead of mixing them.
@@ -7999,6 +8025,7 @@ function ProspectSearch({ isMobile, user, athletes, staff }) {
       if (f.tiers.length && !f.tiers.includes(p.tier)) continue;
       if (f.conf && p.conf !== f.conf) continue;
       if (f.classes.length && !f.classes.includes(Math.min(p.yr || 0, 5))) continue;
+      if (f.portal && !portalOf(p)) continue;
       if (f.htMin && !(p.ht >= f.htMin)) continue;
       if (f.htMax && !(p.ht && p.ht <= f.htMax)) continue;
       if (wMin && !(p.wt >= wMin)) continue;
@@ -8039,7 +8066,7 @@ function ProspectSearch({ isMobile, user, athletes, staff }) {
       });
     } else out.sort((a, b) => a.name.localeCompare(b.name));
     return out;
-  }, [data, fRaw, q, sort, ours]); // eslint-disable-line
+  }, [data, fRaw, q, sort, ours, portalMap]); // eslint-disable-line
 
   const clickSort = (col) => setSort(s => s.col === col ? { col, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { col, dir: col.startsWith('stat:') || ['stars', 'ht', 'wt', 'yr'].includes(col) ? 'desc' : 'asc' });
   // Recruit view: national rank matters, college stats don't.
@@ -8087,6 +8114,7 @@ function ProspectSearch({ isMobile, user, athletes, staff }) {
     f.team && tagChip(`School: ${f.team}`, () => set('team', ''), 'team'),
     f.near && tagChip(f.miles ? `Within ${f.miles} mi of ${f.near}` : `Hometown: ${f.near}`, () => set('near', ''), 'near'),
     f.hs && tagChip(`High school: ${f.hs}`, () => set('hs', ''), 'hs'),
+    f.portal && tagChip('In the transfer portal', () => set('portal', false), 'portal'),
   ].filter(Boolean);
 
   return (
@@ -8128,6 +8156,10 @@ function ProspectSearch({ isMobile, user, athletes, staff }) {
             <div>
               {label('Class')}
               <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>{[1, 2, 3, 4, 5].map(y => chip(f.classes.includes(y), PX_CLASS[y], () => toggleIn('classes', y), 'y' + y))}</div>
+            </div>
+            <div>
+              {label('Transfer portal')}
+              <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>{chip(f.portal, portalRows ? `In the portal · ${Object.keys(portalMap).length.toLocaleString()}` : 'In the portal', () => set('portal', !f.portal), 'portal')}</div>
             </div>
             <div>
               {label('Level')}
@@ -8268,7 +8300,7 @@ function ProspectSearch({ isMobile, user, athletes, staff }) {
                       onMouseEnter={e => { if (!isOpen) [...e.currentTarget.cells].forEach(c => { c.style.background = G.surfaceRaised; }); }}
                       onMouseLeave={e => { [...e.currentTarget.cells].forEach(c => { c.style.background = rowBg; }); }}>
                       {isMobile ? (<>
-                        <td style={{ ...td, whiteSpace: "normal", width: "100%", maxWidth: 0 }}>{mIdent({ name: p.name, caption: [p.pos, p.isHs ? `HS '${String(p.hsClass).slice(2)}` : PX_CLASS[Math.min(p.yr || 0, 5)], pxHt(p.ht), p.wt ? `${p.wt} lbs` : '', p.isHs && p.city ? `${p.city}, ${p.st}` : ''].filter(Boolean).join(' · '), photo: p.isHs ? null : `https://a.espncdn.com/i/headshots/college-football/players/full/${p.id}.png`, faceZoom: true, tag })}</td>
+                        <td style={{ ...td, whiteSpace: "normal", width: "100%", maxWidth: 0 }}>{mIdent({ name: p.name, caption: [p.pos, p.isHs ? `HS '${String(p.hsClass).slice(2)}` : PX_CLASS[Math.min(p.yr || 0, 5)], pxHt(p.ht), p.wt ? `${p.wt} lbs` : '', p.isHs && p.city ? `${p.city}, ${p.st}` : '', portalOf(p) ? (portalOf(p).destination ? `Portal · to ${portalOf(p).destination}` : 'In the portal') : ''].filter(Boolean).join(' · '), photo: p.isHs ? null : `https://a.espncdn.com/i/headshots/college-football/players/full/${p.id}.png`, faceZoom: true, tag })}</td>
                         <td style={{ ...td, textAlign: "right" }} title={p.isHs ? (p.commit || '') : (p.team || '')}>{(p.isHs ? p.commitLogo : p.logo) ? <TeamLogo url={p.isHs ? p.commitLogo : p.logo} size={26} /> : <span style={{ fontSize: 11.5, color: G.textTertiary }}>{p.isHs ? 'Open' : (p.team || '—')}</span>}</td>
                         {hsOnly
                           ? <td style={{ ...td, textAlign: "right", color: p.stars >= 4 ? G.green : G.textSecondary, fontWeight: p.stars ? 700 : 400 }}>{p.stars || '—'}</td>
@@ -9354,6 +9386,10 @@ function TeamPage({ team, isMobile, user, athletes, staff }) {
   const pk = (x) => String(x || '').toLowerCase().replace(/[^a-z]/g, '');
   const roster = useMemo(() => (data ? data.players.filter(x => !x.isHs && x.team === team) : []), [data, team]);
   const commits = useMemo(() => (data ? data.players.filter(x => x.isHs && x.commit === team) : []), [data, team]);
+  // Who's leaving through this cycle's portal — fresh (3-hourly), not the
+  // weekly prospects build's copy.
+  const portalRows = usePortal(nextCollegeSeason());
+  const portalOut = useMemo(() => (portalRows || []).filter(r => r.status !== 'withdrawn' && pxNameKey(r.origin) === pxNameKey(team)).sort((a, b) => (b.transferDate || '').localeCompare(a.transferDate || '') || a.name.localeCompare(b.name)), [portalRows, team]);
   const wrap = pxPageWrap(isMobile);
   const crumbs = (
     <div style={{ fontSize: 13, color: G.textTertiary }}>
@@ -9416,6 +9452,25 @@ function TeamPage({ team, isMobile, user, athletes, staff }) {
         {stat('Roster', `${roster.length} players`)}
         {stat(`${data.hsClass} commits`, commits.length ? `${commits.length}` : '0')}
       </div>
+      {portalOut.length > 0 && (
+        <div style={{ ...card, padding: 16, marginTop: 16 }}>
+          <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.1em", color: G.textTertiary }}>Transferring out · {portalOut.length}</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 6, marginTop: 10 }}>
+            {portalOut.map(r => (
+              <div key={r.key} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 10px", borderRadius: 8, background: G.surfaceRaised }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: G.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {r.name}
+                    {(r.client || r.board) && <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: G.green, background: G.greenSubtle, borderRadius: 99, padding: "2px 8px" }}>{r.client ? 'Client' : 'Board'}</span>}
+                  </div>
+                  <div style={{ fontSize: 11.5, color: G.textTertiary }}>{[r.position, r.stars ? `${r.stars}★` : '', r.transferDate ? new Date(r.transferDate + 'T12:00:00').toLocaleDateString([], { month: 'short', day: 'numeric' }) : ''].filter(Boolean).join(' · ')}</div>
+                </div>
+                <div style={{ fontSize: 11.5, fontWeight: 600, color: r.destination ? G.text : G.textTertiary, whiteSpace: "nowrap" }}>{r.destination || 'Undecided'}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {fitCtx && (() => {
         const { p: fp, row, rank, of } = fitCtx;
@@ -12928,9 +12983,6 @@ function shareOffers(a, px) {
   });
 }
 
-// The college season a "next season" roster is for: the coming fall
-// (Dec 2026 → 2027, through July 2027 → 2027, Aug 2027 → 2028).
-const nextCollegeSeason = (d = new Date()) => d.getFullYear() + (d.getMonth() >= 7 ? 1 : 0);
 function SportsSharePage({ athletes, isMobile, staff, user }) {
   const [audience, setAudience] = useState('coach');
   const [on, setOn] = useState({ ...SHARE_PRESETS.coach });
@@ -12957,12 +13009,15 @@ function SportsSharePage({ athletes, isMobile, staff, user }) {
   // new school) instead of the school they left.
   const season = nextCollegeSeason();
   const [seasonMode, setSeasonMode] = useState(false);
-  const [portal, setPortal] = useState(null);
-  useEffect(() => { fetch(`/api/portal?season=${season}`).then(r => (r.ok ? r.json() : null)).then(d => setPortal((d && d.rows) || [])).catch(() => setPortal([])); }, [season]);
+  const portal = usePortal(season);
   const portalRow = (a) => (a.level === 'College' && portal ? portal.find(r => r.client === a.name && r.status !== 'withdrawn') : null);
-  // On the season roster a high schooler is listed under the college they're
-  // headed to (or Uncommitted), not their high school.
-  const teamOf = (a) => { const p = portalRow(a); if (p) return p.destination || 'Transfer portal'; if (seasonMode && a.level === 'High School') return a.committedTo || 'Uncommitted'; return a.nflTeam || a.college || ''; };
+  // Portal entrants keep the school they're leaving (a "Transfer portal" tag
+  // says so); once they commit they're listed under the new school with a
+  // "Transfer from …" tag. On the season roster a high schooler is listed
+  // under the college they're headed to (or Uncommitted), not their high school.
+  const teamOf = (a) => { const p = portalRow(a); if (p) return p.destination || a.college || ''; if (seasonMode && a.level === 'High School') return a.committedTo || 'Uncommitted'; return a.nflTeam || a.college || ''; };
+  const portalOf = (a) => { const p = portalRow(a); return p ? { portal: p.destination ? 'committed' : 'in portal', portalFrom: p.origin || a.college || '', portalTo: p.destination || '' } : {}; };
+  const logoOf = (a) => { const p = portalRow(a); if (p && p.destination) { const t = px ? pxTeamByName(px, p.destination) : ''; return t && px.teamInfo[t] ? pxEspnLogo(px.teamInfo[t].logo) : ''; } return a.teamLogo || ''; };
   const [nextMarks, setNextMarks] = useState({});
   // Marks are per season ("2027:returning"); another season's mark is ignored.
   const nextOf = (a) => { const m = String(nextMarks[a.name] !== undefined ? nextMarks[a.name] : (a.nextSeason || '')).match(/^(\d{4}):(returning|out)$/); return m && m[1] === String(season) ? m[2] : ''; };
@@ -13096,8 +13151,8 @@ function SportsSharePage({ athletes, isMobile, staff, user }) {
     return ['Milk & Honey Sports', ...words, noun].filter(Boolean).join(' ');
   })();
   const mapPlayer = (a) => ({
-    name: a.name, level: a.level, position: a.position, jerseyNumber: a.jerseyNumber, team: teamOf(a),
-    photoUrl: a.photoUrl, teamLogo: portalRow(a) ? '' : a.teamLogo, height: a.height, weight: a.weight,
+    name: a.name, level: a.level, position: a.position, jerseyNumber: a.jerseyNumber, team: teamOf(a), ...portalOf(a),
+    photoUrl: a.photoUrl, teamLogo: logoOf(a), height: a.height, weight: a.weight,
     year: a.level === 'College' ? (a.espnClass || a.yearInSchool || '') : '', classOf: a.classOf, hometown: a.hometown,
     instagram: a.instagram, twitter: a.twitter, tiktok: a.tiktok,
     igFollowers: parseReach(a.igFollowers), twitterFollowers: parseReach(a.twitterFollowers), tiktokFollowers: parseReach(a.tiktokFollowers),
@@ -13146,7 +13201,7 @@ function SportsSharePage({ athletes, isMobile, staff, user }) {
         action: 'roster-table-pdf', title: title.trim() || autoTitle, subtitle: '',
         teamLabel: hasNfl && hasAm ? 'Team / School' : hasNfl ? 'Team' : 'School',
         include: { position: true, class: !!on.measurables, team: true, level: new Set(pickedList.map(a => a.level)).size > 1, agent: false, reach: !!on.socials },
-        rows: pickedList.map(a => ({ name: a.name, photoUrl: a.photoUrl || '', level: a.level || '', position: a.position || '', class: a.level === 'College' ? (a.espnClass || a.yearInSchool || '') : a.level === 'High School' ? String(a.classOf || '') : '', team: teamOf(a), teamLogo: portalRow(a) ? '' : (a.teamLogo || ''), agent: '', reach: athleteReach(a) })),
+        rows: pickedList.map(a => ({ name: a.name, photoUrl: a.photoUrl || '', level: a.level || '', position: a.position || '', class: a.level === 'College' ? (a.espnClass || a.yearInSchool || '') : a.level === 'High School' ? String(a.classOf || '') : '', team: teamOf(a), teamLogo: logoOf(a), agent: '', reach: athleteReach(a) })),
       }) });
       if (!r.ok) throw new Error('Couldn’t make the PDF');
       const blob = await r.blob();
@@ -13211,7 +13266,7 @@ function SportsSharePage({ athletes, isMobile, staff, user }) {
                       <Avatar name={a.name} photoUrl={a.photoUrl} size={28} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: 13, fontWeight: 700, color: G.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.name}</div>
-                        <div style={{ fontSize: 11.5, color: G.textTertiary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{[a.position, portalRow(a) ? 'Transfer portal' : a.college].filter(Boolean).join(' · ')}</div>
+                        <div style={{ fontSize: 11.5, color: G.textTertiary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{[a.position, a.college, portalRow(a) ? 'Portal' : ''].filter(Boolean).join(' · ')}</div>
                       </div>
                       {marking === a.name ? <span style={{ fontSize: 11.5, color: G.textTertiary }}>Saving…</span> : <>
                         <button onClick={() => markNext(a, v === 'returning' ? '' : 'returning')} style={mini(v === 'returning')}>Returning</button>

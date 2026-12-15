@@ -108,6 +108,7 @@ function card(a) {
   else if (S.depth && a.depthRank) chips.push(`<span class="chip">${esc(roleText(a))}</span>`);
   if (S.offers && (a.offers || []).length) { const c = a.offers.find(o => o.committed); chips.push(c ? `<span class="chip g">Committed · ${esc(c.school)}</span>` : `<span class="chip">${a.offers.length} offer${a.offers.length === 1 ? '' : 's'}</span>`); }
   if (S.film && a.filmUrl) chips.push(`<span class="chip">Film</span>`);
+  if (a.portal) chips.push(a.portal === 'committed' ? `<span class="chip g">Transfer from ${esc(a.portalFrom)}</span>` : `<span class="chip">Transfer portal</span>`);
   return `<a class="card" href="#p=${esc(slug(a.name))}"><div class="av">${photo(a)}${a.teamLogo ? `<img class="tl" src="${esc(a.teamLogo)}" alt="" />` : ''}</div><div style="min-width:0"><div class="nm">${esc(a.name)}</div><div class="meta">${esc([a.position, a.team].filter(Boolean).join(' · '))}</div>${a.year ? `<div class="meta">${esc(a.year)}</div>` : ''}${chips.length ? `<div class="chips">${chips.join('')}</div>` : ''}</div></a>`;
 }
 
@@ -119,7 +120,7 @@ function columns(rows) {
   return [
     { k: 'name', l: 'Player', v: a => a.name.toLowerCase(), h: a => `<div class="pl">${photo(a)}${esc(a.name)}</div>`, left: 1, p: 1 },
     { k: 'pos', l: 'Pos', v: a => a.position || '', h: a => esc(a.position), left: 1 },
-    { k: 'team', l: 'School / team', v: a => (a.team || '').toLowerCase(), h: a => `<span class="tm">${a.teamLogo ? `<img src="${esc(a.teamLogo)}" alt="" />` : ''}${esc(a.team)}</span>`, left: 1 },
+    { k: 'team', l: 'School / team', v: a => (a.team || '').toLowerCase(), h: a => `<span class="tm">${a.teamLogo ? `<img src="${esc(a.teamLogo)}" alt="" />` : ''}${esc(a.team)}</span>${a.portal ? ` <span class="chip${a.portal === 'committed' ? ' g' : ''}" style="margin-left:6px">${a.portal === 'committed' ? 'Transfer from ' + esc(a.portalFrom) : 'Transfer portal'}</span>` : ''}`, left: 1 },
     new Set(rows.map(a => a.level)).size > 1 && { k: 'level', l: 'Level', v: a => ({ NFL: 0, College: 1, 'High School': 2 })[a.level] ?? 9, h: a => esc(a.level === 'High School' ? 'HS' : a.level), left: 1 },
     S.measurables && has(a => a.year) && { k: 'year', l: 'Year', v: yearKey, h: a => esc(a.year), left: 1 },
     S.measurables && has(a => a.height) && { k: 'ht', l: 'Ht', v: a => inches(a.height), h: a => esc(ht(a.height)) },
