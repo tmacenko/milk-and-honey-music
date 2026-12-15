@@ -12891,6 +12891,9 @@ function shareOffers(a, px) {
   });
 }
 
+// The college season a "next season" roster is for: the coming fall
+// (Dec 2026 → 2027, through July 2027 → 2027, Aug 2027 → 2028).
+const nextCollegeSeason = (d = new Date()) => d.getFullYear() + (d.getMonth() >= 7 ? 1 : 0);
 function SportsSharePage({ athletes, isMobile, staff, user }) {
   const [audience, setAudience] = useState('coach');
   const [on, setOn] = useState({ ...SHARE_PRESETS.coach });
@@ -12910,6 +12913,36 @@ function SportsSharePage({ athletes, isMobile, staff, user }) {
   const [err, setErr] = useState('');
   const [px, setPx] = useState(PROSPECTS.data);
   useEffect(() => { if (!px) loadProspectData(false).then(setPx).catch(() => {}); }, [px]);
+  // Next-season roster: the coming season's college clients (everyone but
+  // seniors, unless marked Returning / Out) plus that class's high schoolers.
+  // College clients in the transfer portal show "Transfer portal" (or their
+  // new school) instead of the school they left.
+  const season = nextCollegeSeason();
+  const [portal, setPortal] = useState(null);
+  useEffect(() => { fetch(`/api/portal?season=${season}`).then(r => (r.ok ? r.json() : null)).then(d => setPortal((d && d.rows) || [])).catch(() => setPortal([])); }, [season]);
+  const portalRow = (a) => (a.level === 'College' && portal ? portal.find(r => r.client === a.name && r.status !== 'withdrawn') : null);
+  const teamOf = (a) => { const p = portalRow(a); return p ? (p.destination || 'Transfer portal') : (a.nflTeam || a.college || (a.level === 'High School' ? a.committedTo : '') || ''); };
+  const [nextMarks, setNextMarks] = useState({});
+  const nextOf = (a) => (nextMarks[a.name] !== undefined ? nextMarks[a.name] : (a.nextSeason || ''));
+  const classYear = (a) => a.espnClass || a.yearInSchool || '';
+  const seniors = useMemo(() => athletes.filter(a => a.level === 'College' && classYear(a) === 'Senior'), [athletes]);
+  const eligible = (a) => nextOf(a) === 'returning' || (nextOf(a) !== 'out' && classYear(a) !== 'Senior');
+  const seasonRoster = athletes.filter(a => (a.level === 'College' && eligible(a)) || (a.level === 'High School' && String(a.classOf) === String(season)));
+  const [seasonMode, setSeasonMode] = useState(false);
+  const [marking, setMarking] = useState('');
+  const markNext = async (a, value) => {
+    if (marking) return;
+    setMarking(a.name); setErr('');
+    try {
+      const r = await fetch('/api/athletes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'next-season', name: a.name, value }) });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Couldn’t save');
+      setNextMarks(m => ({ ...m, [a.name]: value }));
+      // Only seniors are marked, so anything but Returning leaves them off.
+      if (value === 'returning') addNames([a.name]);
+      else { setPicked(p => p.filter(n => n !== a.name)); setLink(null); }
+    } catch (e) { setErr(e.message); }
+    setMarking('');
+  };
   // Recruiting board players (not clients) can be added too; height, weight
   // and team logo come from the player database when it has them.
   const ops = useRecruitBoard({ athletes });
@@ -12996,7 +13029,7 @@ function SportsSharePage({ athletes, isMobile, staff, user }) {
       switch (k) {
         case 'name': return a.name.toLowerCase();
         case 'position': return `${String(contractPosGroup(a.position) || 'zz')}|${a.position || ''}`;
-        case 'team': return String(a.nflTeam || a.college || '').toLowerCase();
+        case 'team': return teamOf(a).toLowerCase();
         case 'level': return LEAGUE_RANK[a.level] ?? 9;
         case 'year': return a.level === 'High School' ? 10000 + (parseInt(a.classOf, 10) || 0) : a.level === 'College' ? (YEAR_RANK[a.espnClass] || 5) : 0;
         case 'reach': return -athleteReach(a);
@@ -13011,6 +13044,7 @@ function SportsSharePage({ athletes, isMobile, staff, user }) {
   // "Milk & Honey Sports Defensive HS Prospects", "… NFL WR Roster".
   const autoTitle = (() => {
     if (pickedList.length === 1) return `Milk & Honey Sports — ${pickedList[0].name}`;
+    if (seasonMode && pickedList.every(a => a.level !== 'NFL')) return `Milk & Honey Sports ${season} College Roster`;
     const lv = [...new Set(pickedList.map(a => a.level))];
     const gs = [...new Set(pickedList.map(a => contractPosGroup(a.position)).filter(Boolean))];
     const sides = [...new Set(gs.map(g => Object.keys(POS_SIDES).find(k => POS_SIDES[k].includes(g))).filter(Boolean))];
@@ -13021,8 +13055,8 @@ function SportsSharePage({ athletes, isMobile, staff, user }) {
     return ['Milk & Honey Sports', ...words, noun].filter(Boolean).join(' ');
   })();
   const mapPlayer = (a) => ({
-    name: a.name, level: a.level, position: a.position, jerseyNumber: a.jerseyNumber, team: a.nflTeam || a.college || '',
-    photoUrl: a.photoUrl, teamLogo: a.teamLogo, height: a.height, weight: a.weight,
+    name: a.name, level: a.level, position: a.position, jerseyNumber: a.jerseyNumber, team: teamOf(a),
+    photoUrl: a.photoUrl, teamLogo: portalRow(a) ? '' : a.teamLogo, height: a.height, weight: a.weight,
     year: a.level === 'College' ? (a.espnClass || a.yearInSchool || '') : '', classOf: a.classOf, hometown: a.hometown,
     instagram: a.instagram, twitter: a.twitter, tiktok: a.tiktok,
     igFollowers: parseReach(a.igFollowers), twitterFollowers: parseReach(a.twitterFollowers), tiktokFollowers: parseReach(a.tiktokFollowers),
@@ -13071,7 +13105,7 @@ function SportsSharePage({ athletes, isMobile, staff, user }) {
         action: 'roster-table-pdf', title: title.trim() || autoTitle, subtitle: '',
         teamLabel: hasNfl && hasAm ? 'Team / School' : hasNfl ? 'Team' : 'School',
         include: { position: true, class: !!on.measurables, team: true, level: new Set(pickedList.map(a => a.level)).size > 1, agent: false, reach: !!on.socials },
-        rows: pickedList.map(a => ({ name: a.name, photoUrl: a.photoUrl || '', level: a.level || '', position: a.position || '', class: a.level === 'College' ? (a.espnClass || a.yearInSchool || '') : a.level === 'High School' ? String(a.classOf || '') : '', team: a.nflTeam || a.college || '', teamLogo: a.teamLogo || '', agent: '', reach: athleteReach(a) })),
+        rows: pickedList.map(a => ({ name: a.name, photoUrl: a.photoUrl || '', level: a.level || '', position: a.position || '', class: a.level === 'College' ? (a.espnClass || a.yearInSchool || '') : a.level === 'High School' ? String(a.classOf || '') : '', team: teamOf(a), teamLogo: portalRow(a) ? '' : (a.teamLogo || ''), agent: '', reach: athleteReach(a) })),
       }) });
       if (!r.ok) throw new Error('Couldn’t make the PDF');
       const blob = await r.blob();
@@ -13119,7 +13153,35 @@ function SportsSharePage({ athletes, isMobile, staff, user }) {
           <div style={{ ...eyebrow, marginBottom: 8 }}>Or add a group</div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
             {ALL_LEVELS.map(l => <button key={l} onClick={() => setLevels(v => (v.includes(l) ? v.filter(x => x !== l) : [...v, l]))} style={chip(levels.includes(l))}>{l === 'High School' ? 'High school' : l}</button>)}
+            <span style={{ width: 1, height: 20, background: G.surfaceBorder, margin: "0 4px" }} />
+            {(() => { const n = seasonRoster.filter(a => !pickedSet.has(a.name)).length; return (
+              <button disabled={!n} onClick={() => { setSeasonMode(true); addNames(seasonRoster.map(a => a.name)); }} style={btn(false, !n)}>{n ? `${season} college roster · ${n}` : `${season} college roster added`}</button>
+            ); })()}
           </div>
+          {seasonMode && seniors.length > 0 && (() => {
+            const unmarked = seniors.filter(a => !nextOf(a)).length;
+            const mini = (active) => ({ fontFamily: ff, fontSize: 11.5, fontWeight: 700, padding: "4px 10px", borderRadius: 99, cursor: marking ? "default" : "pointer", border: `1px solid ${active ? G.green : G.surfaceBorder}`, background: active ? G.greenSubtle : "transparent", color: active ? G.green : G.textSecondary, whiteSpace: "nowrap" });
+            return (
+              <div style={{ marginTop: 16, padding: 12, borderRadius: 12, border: `1px solid ${G.surfaceBorder}`, background: G.surfaceRaised }}>
+                <div style={{ ...eyebrow, marginBottom: 8 }}>Seniors · eligibility{unmarked ? ` · ${unmarked} to check` : ''}</div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: 6 }}>
+                  {[...seniors].sort((x, y) => (nextOf(x) ? 1 : 0) - (nextOf(y) ? 1 : 0) || byLast(x.name).localeCompare(byLast(y.name))).map(a => { const v = nextOf(a); return (
+                    <div key={a.name} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 8px", borderRadius: 8, background: G.surface, opacity: marking && marking !== a.name ? 0.7 : 1 }}>
+                      <Avatar name={a.name} photoUrl={a.photoUrl} size={28} />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 13, fontWeight: 700, color: G.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.name}</div>
+                        <div style={{ fontSize: 11.5, color: G.textTertiary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{[a.position, portalRow(a) ? 'Transfer portal' : a.college].filter(Boolean).join(' · ')}</div>
+                      </div>
+                      {marking === a.name ? <span style={{ fontSize: 11.5, color: G.textTertiary }}>Saving…</span> : <>
+                        <button onClick={() => markNext(a, v === 'returning' ? '' : 'returning')} style={mini(v === 'returning')}>Returning</button>
+                        <button onClick={() => markNext(a, v === 'out' ? '' : 'out')} style={mini(v === 'out')}>Out</button>
+                      </>}
+                    </div>
+                  ); })}
+                </div>
+              </div>
+            );
+          })()}
           {levels.length > 0 && (
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 12 }}>
               <select value={side} onChange={e => { setSide(e.target.value); setGroup('All'); }} style={sel} aria-label="Side of the ball"><option value="All">All positions</option>{Object.keys(POS_SIDES).map(s => <option key={s} value={s}>{s}</option>)}</select>

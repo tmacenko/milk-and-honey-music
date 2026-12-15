@@ -373,6 +373,7 @@ function mergeAthlete(row, ext, level) {
     committedTo: (level === 'High School' ? (row['Committed'] || row['Commitment'] || '') : '') || ext['committedTo'] || '',
     yearInSchool: ext['yearInSchool'] || '',
     espnClass: ext['espnClass'] || '',
+    nextSeason: ext['nextSeason'] || '', // staff-only: returning | out | '' — overrides the class-year rule on the season-roster share
     offers247: ext['offers247'] || '', // staff-only (not in PUBLIC_FIELDS): JSON [[school, offered, status]]
     draftYear: ext['draftYear'] || '',
     draftRound: ext['draftRound'] || '',
@@ -1330,6 +1331,22 @@ module.exports = async (req, res) => {
         await sheetReq(orderReqs);
         out.organized = orderReqs.length;
         return res.json({ success: true, ...out });
+      }
+
+      // Next-season eligibility call (share builder's season roster): AppData
+      // nextSeason = returning | out | '' (blank = the class-year rule).
+      if ((req.body || {}).action === 'next-season') {
+        const name = String((req.body || {}).name || '').trim(), value = String((req.body || {}).value ?? '');
+        if (!name || !['returning', 'out', ''].includes(value)) return res.status(400).json({ error: 'Bad request' });
+        const headers0 = ((await sheetGet(token, 'AppData!1:1')).values?.[0] || []).map(h => String(h || '').trim());
+        const headers = await ensureTabCols(token, { title: 'AppData', ensureCols: ['nextSeason'] }, headers0);
+        const app = await sheetGet(token, 'AppData!A:AZ');
+        const nameCol = headers.findIndex(h => h.toLowerCase() === 'name');
+        const col = headers.findIndex(h => h.toLowerCase() === 'nextseason');
+        const rowNum = (app.values || []).findIndex((r, i) => i > 0 && String(r[nameCol] || '').trim().toLowerCase() === name.toLowerCase());
+        if (rowNum < 1) return res.status(404).json({ error: 'Player not found' });
+        await sheetBatchUpdate(token, [{ range: `AppData!${colLetter(col)}${rowNum + 1}`, values: [[value]] }]);
+        return res.json({ success: true });
       }
 
       if (String((req.body || {}).action || '').startsWith('tab-')) {
