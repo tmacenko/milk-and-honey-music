@@ -41,9 +41,10 @@ function liveOffers(a) {
   return (Array.isArray(list) ? list : []).filter(r => Array.isArray(r) && r[0]).map(r => ({ school: String(r[0]), logo: athletesApi.teamLogoFor('College', '', String(r[0]), '') || '', committed: /commit/i.test(String(r[2] || '')) || (!!committedTo && committedTo === String(r[0]).toLowerCase()) }));
 }
 // Same shape the share builder sends (mapPlayer in App.jsx).
-function livePlayer(a, portal) {
+function livePlayer(a, portal, seasonRoster) {
   const p = a.level === 'College' ? portal.find(r => r.client === a.name && r.status !== 'withdrawn') : null;
-  const team = p ? (p.destination || 'Transfer portal') : (a.nflTeam || a.college || (a.level === 'High School' ? a.committedTo : '') || '');
+  // Season roster: a high schooler is listed under the college they're headed to.
+  const team = p ? (p.destination || 'Transfer portal') : seasonRoster && a.level === 'High School' ? (a.committedTo || 'Uncommitted') : (a.nflTeam || a.college || '');
   return {
     name: a.name, level: a.level, position: a.position, jerseyNumber: a.jerseyNumber, team, photoUrl: a.photoUrl, teamLogo: p ? '' : a.teamLogo,
     height: a.height, weight: a.weight, year: a.level === 'College' ? classYear(a) : '', classOf: a.classOf, hometown: a.hometown,
@@ -71,7 +72,7 @@ async function resolveLive(live, on) {
     const byKey = new Map(athletes.map(a => [nameKey(a.name), a]));
     list = (live.names || []).map(n => byKey.get(nameKey(n))).filter(Boolean);
   }
-  return list.slice(0, 150).map(a => sanitizePlayer(livePlayer(a, portal), on));
+  return list.slice(0, 150).map(a => sanitizePlayer(livePlayer(a, portal, live.kind === 'season'), on));
 }
 const str = (v, n = 120) => (v == null ? '' : String(v).slice(0, n));
 const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };

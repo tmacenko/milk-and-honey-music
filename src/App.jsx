@@ -12956,10 +12956,13 @@ function SportsSharePage({ athletes, isMobile, staff, user }) {
   // College clients in the transfer portal show "Transfer portal" (or their
   // new school) instead of the school they left.
   const season = nextCollegeSeason();
+  const [seasonMode, setSeasonMode] = useState(false);
   const [portal, setPortal] = useState(null);
   useEffect(() => { fetch(`/api/portal?season=${season}`).then(r => (r.ok ? r.json() : null)).then(d => setPortal((d && d.rows) || [])).catch(() => setPortal([])); }, [season]);
   const portalRow = (a) => (a.level === 'College' && portal ? portal.find(r => r.client === a.name && r.status !== 'withdrawn') : null);
-  const teamOf = (a) => { const p = portalRow(a); return p ? (p.destination || 'Transfer portal') : (a.nflTeam || a.college || (a.level === 'High School' ? a.committedTo : '') || ''); };
+  // On the season roster a high schooler is listed under the college they're
+  // headed to (or Uncommitted), not their high school.
+  const teamOf = (a) => { const p = portalRow(a); if (p) return p.destination || 'Transfer portal'; if (seasonMode && a.level === 'High School') return a.committedTo || 'Uncommitted'; return a.nflTeam || a.college || ''; };
   const [nextMarks, setNextMarks] = useState({});
   // Marks are per season ("2027:returning"); another season's mark is ignored.
   const nextOf = (a) => { const m = String(nextMarks[a.name] !== undefined ? nextMarks[a.name] : (a.nextSeason || '')).match(/^(\d{4}):(returning|out)$/); return m && m[1] === String(season) ? m[2] : ''; };
@@ -12967,7 +12970,6 @@ function SportsSharePage({ athletes, isMobile, staff, user }) {
   const seniors = useMemo(() => athletes.filter(a => a.level === 'College' && classYear(a) === 'Senior'), [athletes]);
   const eligible = (a) => nextOf(a) === 'returning' || (nextOf(a) !== 'out' && classYear(a) !== 'Senior');
   const seasonRoster = athletes.filter(a => (a.level === 'College' && eligible(a)) || (a.level === 'High School' && String(a.classOf) === String(season)));
-  const [seasonMode, setSeasonMode] = useState(false);
   const [marking, setMarking] = useState('');
   const markNext = async (a, value) => {
     if (marking) return;
