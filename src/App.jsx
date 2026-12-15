@@ -907,10 +907,11 @@ function AthleteForm({ initial, onSave, onCancel, staffNames, canContracts = tru
       });
       const d = await r.json();
       if (!r.ok || d.error) throw new Error(d.error || 'Search failed');
-      setLinkCands(d.candidates || []); setLinkBlocked(!!d.blocked);
+      setLinkCands(d.candidates || []); setLinkBlocked(!!d.blocked); setLinkViaCfbd(!!d.viaCfbd);
     } catch (e) { alert(e.message || 'Search failed'); }
     finally { setLinkBusy(false); }
   };
+  const [linkViaCfbd, setLinkViaCfbd] = useState(false);
   const pickLink = (c) => {
     setForm(f => {
       const fill = (k, v) => (String(f[k] || '').trim() ? f[k] : (v || f[k]));
@@ -925,6 +926,7 @@ function AthleteForm({ initial, onSave, onCancel, staffNames, canContracts = tru
         weight: fill('weight', c.weight),
         hometown: fill('hometown', c.hometown),
         classOf: isHS ? fill('classOf', c.classYear) : f.classOf,
+        committedTo: isHS ? fill('committedTo', c.committedTo) : f.committedTo,
         // HS photos otherwise wait for the nightly 247 pass.
         photoUrlOverride: isHS && c.photo && !String(f.photoUrl || '').trim() && !String(f.photoUrlOverride || '').trim() ? c.photo : f.photoUrlOverride,
       };
@@ -1117,7 +1119,8 @@ function AthleteForm({ initial, onSave, onCancel, staffNames, canContracts = tru
                   </button>
                   {linkCands !== null && (linkCands.length === 0
                     ? <div style={{ marginTop: 8, fontSize: 12, color: linkBlocked ? G.yellow : G.textTertiary, textAlign: "center" }}>{linkBlocked ? `${sourceLabel} is blocking the server right now — paste the profile URL below.` : `No ${sourceLabel} profile found — details can be filled in manually.`}</div>
-                    : (
+                    : (<>
+                      {linkViaCfbd && <div style={{ marginTop: 8, fontSize: 12, color: G.yellow, textAlign: "center" }}>247Sports is blocking the server — these come from College Football Data, without a profile link. Paste one below if you have it.</div>}
                       <div style={{ marginTop: 8, border: `1px solid ${G.surfaceBorder}`, borderRadius: 12, overflow: "hidden" }}>
                         {linkCands.map((c, i) => (
                           <div key={c.espnId || c.url247 || i} onClick={() => pickLink(c)}
@@ -1135,7 +1138,7 @@ function AthleteForm({ initial, onSave, onCancel, staffNames, canContracts = tru
                           </div>
                         ))}
                       </div>
-                    ))}
+                    </>))}
                 </>
               )}
             </div>

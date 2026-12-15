@@ -1446,12 +1446,21 @@ module.exports = async (req, res) => {
       if ((req.body || {}).action === 'recruit-search') {
         const { name, school, level, classOf } = req.body;
         if (!String(name || '').trim()) return res.status(400).json({ error: 'Name is required' });
-        const candidates = level === 'College'
+        let candidates = level === 'College'
           ? await searchEspnPlayer(String(name).trim(), 'college-football')
           : level === 'NFL'
           ? await searchEspnPlayer(String(name).trim(), 'nfl')
           : await searchHsRecruit(String(name).trim(), String(school || '').trim(), classOf);
-        return res.json({ candidates, blocked: !!candidates.blocked });
+        // 247 blocked (or empty) → College Football Data's recruit list: the
+        // same fields minus the 247 link, for ranked recruits of ranked classes.
+        let viaCfbd = false;
+        if (level !== 'College' && level !== 'NFL' && !candidates.length) {
+          try {
+            const alt = await require('../lib/cfbd-recruits').searchRecruits({ name: String(name).trim(), school: String(school || '').trim(), classOf });
+            if (alt.length) { candidates = alt; viaCfbd = true; }
+          } catch { /* 247's answer stands */ }
+        }
+        return res.json({ candidates, blocked: !!candidates.blocked, viaCfbd });
       }
 
       // One-time sheet restructure (2026-07 cleanup), additive only:

@@ -829,6 +829,48 @@ module.exports = async (req, res) => {
       }
     }
 
+    // ── Module 3e: CFBD recruiting (247 composite) for HS clients ────────────
+    // 247 has blocked the server since 2026-11-05, so the modules above come
+    // back empty. College Football Data publishes the 247 composite for the
+    // ranked recruits of the classes 247 has ranked (today: seniors only) —
+    // one request per class year. Fills the StatHistory composite columns for
+    // anyone 247 didn't answer for, plus blank-only height / weight / hometown
+    // in AppData and Commitment in the Highschool tab.
+    const cfbdHs = { matched: 0, trend: 0, backfilled: 0, cells: 0, unranked: [], ambiguous: [], errors: [] };
+    if (wants('hs') && !boardOnly) {
+      try {
+        const cfbd = require('../lib/cfbd-recruits');
+        const hsH = (hs.values?.[0] || []).map(h => String(h || '').trim());
+        const hsC = n => hsH.findIndex(h => h.toLowerCase() === n.toLowerCase());
+        const classC = hsC('ClassOf') >= 0 ? hsC('ClassOf') : hsC('Class Of');
+        const commitC = hsC('Commitment') >= 0 ? hsC('Commitment') : hsC('Committed');
+        const hC = appIdx('height'), wC = appIdx('weight'), homeC = appIdx('hometown');
+        const ups = [];
+        for (const p of hsPlayers) {
+          if (!p['Name'] || Date.now() > deadline) continue;
+          const k = nameKey(p['Name']);
+          const rec = appByKey[k];
+          const hometown = rec && homeC >= 0 ? String(rec.cells[homeC] || '') : '';
+          let found;
+          try { found = await cfbd.findRecruit({ name: p['Name'], school: p['School'], classOf: classC >= 0 ? p[hsH[classC]] : '', hometown }); }
+          catch (e) { cfbdHs.errors.push(`${p['Name']}: ${e.message}`); break; } // one failure = the key/API is down for everyone
+          if (!found.hit) { (found.ambiguous ? cfbdHs.ambiguous : cfbdHs.unranked).push(p['Name']); continue; }
+          const c = found.hit;
+          cfbdHs.matched++;
+          const cur = rankTrend[k] || { name: p['Name'] };
+          if (!cur.compRating247 && c.rating) { rankTrend[k] = { ...cur, compRating247: c.rating, compStars247: c.stars || '', compNatRank247: c.natRank || '' }; cfbdHs.trend++; }
+          let n = 0;
+          if (rec && hC >= 0 && !String(rec.cells[hC] || '').trim() && c.height) { ups.push({ range: `AppData!${colLetter(hC)}${rec.row}`, values: [[c.height]] }); n++; }
+          if (rec && wC >= 0 && !String(rec.cells[wC] || '').trim() && c.weight) { ups.push({ range: `AppData!${colLetter(wC)}${rec.row}`, values: [[c.weight]] }); n++; }
+          if (rec && homeC >= 0 && !hometown.trim() && c.hometown) { ups.push({ range: `AppData!${colLetter(homeC)}${rec.row}`, values: [[c.hometown]] }); n++; }
+          if (commitC >= 0 && !String(p[hsH[commitC]] || '').trim() && c.committedTo) { ups.push({ range: `Highschool!${colLetter(commitC)}${p._rowIndex}`, values: [[c.committedTo]] }); n++; }
+          if (n) { cfbdHs.backfilled++; cfbdHs.cells += n; }
+        }
+        if (ups.length && !dryRun) await sheetBatchUpdate(token, ups);
+        if (dryRun) cfbdHs.sample = ups.slice(0, 12).map(u => `${u.range} = ${u.values[0][0]}`);
+      } catch (e) { cfbdHs.errors.push(e.message); }
+    }
+
     // ── Module 4: Spotrac contracts (NFL) ────────────────────────────────────
     // One server-rendered contracts table per team; we fetch only teams we have
     // players on, rotating the order daily so the runtime deadline never starves
@@ -1690,7 +1732,7 @@ module.exports = async (req, res) => {
       fetchErrors: fetchErrors.slice(0, 10),
       sample: matches.slice(0, 12),
       espn: { updated: espn.updated, idsFound: espn.idsFound, errors: espn.errors.slice(0, 10) },
-      hs247,
+      hs247, cfbdHs,
       recruits: { ...recruits, ambiguous: recruits.ambiguous.slice(0, 15), errors: recruits.errors.slice(0, 10) },
       pipeline: { ...pipeline, ambiguous: pipeline.ambiguous.slice(0, 15), errors: pipeline.errors.slice(0, 5) },
       coaches: { ...coaches, errors: coaches.errors.slice(0, 10) },
