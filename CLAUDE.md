@@ -76,18 +76,20 @@ row hover highlight, own `overflow-x` container.
 - After every push: `curl -s https://www.milkandhoneyfamily.com | grep -o
   'assets/index-[^"]*\.js'` must match the local dist build before claiming
   a deploy landed.
-- 247Sports: bot detection fingerprints TLS — Node fetch gets 403/406 or a
-  200 "Client Challenge" page; since 2026-11-05 the residential proxy is
-  challenged too, so nightly 247 ratings/photos/links and the "Find 247Sports
-  profile" button get nothing (the UI now says 247 is blocking rather than
-  "no match"). Fix = Decodo Web Data API key (DECODO_SCRAPE_TOKEN): both
-  `fetchText` (refresh-depth) and `lookupFetch` (athletes) fall through to it
-  on a challenge page. Until then, paste 247 URLs by hand. Local scripts must
-  use the built-in browser (curl is challenged too). Keep request volume polite.
-  Meanwhile `lib/cfbd-recruits` (College Football Data, free key) supplies the
-  247 composite + commitment/size/hometown for ranked recruits of the classes
-  CFBD publishes (senior class only as of 2026-12): refresh-depth Module 3e
-  and the recruit-search fallback. On3 is Cloudflare-walled too — not an option.
+- 247Sports: bot detection fingerprints TLS — plain Node and the residential
+  proxy get a "Client Challenge" page. Since 2026-12-16 both `fetchText`
+  (refresh-depth) and `lookupFetch` (athletes) go through Decodo's Web Data
+  API (DECODO_SCRAPE_TOKEN, free plan = $5/month ≈ 3.3K rendered requests)
+  with `proxy_pool: premium` + `headless: html` — the challenge needs JS, so
+  never drop headless. Every 247 page is a paid request: offers lists refresh
+  weekly (Sunday) or on `task=hs`, the board does 5 names in the nightly run
+  and 8 in `task=board247`, findRecruit tries at most 6 lookups. Budget ≈
+  100 requests/day; watch the meter on dashboard.decodo.com (Web Data API →
+  plan card). If it runs dry mid-month the $19 plan is the next tier.
+  `lib/cfbd-recruits` (College Football Data, free key) remains the fallback:
+  refresh-depth Module 3e and the recruit-search fallback, ranked recruits of
+  the classes CFBD publishes (senior class only as of 2026-12). On3 is
+  Cloudflare-walled — not an option. Local scripts must use a real browser.
 - NFL contracts sync from OverTheCap (overthecap.com serves plain Node
   fetches; `api/refresh-depth?task=cash`, parser `lib/nfl-pay.parseOtcPlayer`).
   One ajax POST (`action=get_player_search`) indexes every player; player

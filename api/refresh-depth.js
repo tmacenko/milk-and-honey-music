@@ -761,8 +761,10 @@ module.exports = async (req, res) => {
           // Offers: 247's recruitment interests list → AutoSync offers247 as
           // JSON [[school, offered 1/0, status, visit?], …] (status: Cool/Warm/
           // Hot/Committed…; visit only when 247 lists one). Only written when the page parses.
+          // Offers refresh weekly (Sunday) or on a manual hs run — each list is
+          // a paid render and they move slowly.
           const iUrl = interestUrls[nameKey(t.name)];
-          if (iUrl && offersCol >= 0) {
+          if (iUrl && offersCol >= 0 && (task === 'hs' || new Date().getUTCDay() === 0)) {
             try {
               const ih = await fetchText(iUrl, true);
               const list = parseInterests(ih);
@@ -817,7 +819,7 @@ module.exports = async (req, res) => {
           const cands = bRows.slice(1).map((r, i) => ({ r, row: i + 2 }))
             .filter(({ r }) => /high/i.test(r[lvC] || '') && /247sports\.com/.test(r[urlC] || '') && r[nameC] && !clientKeys.has(nameKey(r[nameC])) && isBoardName(r[nameC]))
             .sort((a, b) => String(a.r[updC] || '').localeCompare(String(b.r[updC] || '')))
-            .slice(0, boardOnly ? 20 : 10); // each board name ≈ 3 paid requests
+            .slice(0, boardOnly ? 8 : 5); // each board name ≈ 3 paid requests; ~$5/month covers ~110 a day
           const bUpdates = [];
           const today = new Date().toISOString().slice(0, 10);
           const cellAt = (c, row, v) => (c >= 0 ? { range: `'Recruiting Info'!${colLetter(c)}${row}`, values: [[v]] } : null);
