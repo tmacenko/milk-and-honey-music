@@ -141,12 +141,22 @@ async function fetchUnblocked(url) {
   if (process.env.DECODO_SCRAPE_TOKEN) {
     const r = await fetch('https://data.decodo.com/v1/scrape', {
       method: 'POST', headers: { Accept: 'application/json', Authorization: `Bearer ${process.env.DECODO_SCRAPE_TOKEN}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url }), // server HTML carries the contract block; no JS rendering needed
+      // 247's "Client Challenge" needs JavaScript to clear, so the page must
+      // be rendered (confirmed 2026-12-16: without headless the challenge page
+      // comes back; with it, Recruits.json and profiles answer). Premium pool
+      // + JS is $1.50/1K on the free plan — ~$5/month covers ~3.3K requests.
+      body: JSON.stringify({ url, proxy_pool: 'premium', headless: 'html' }),
     });
     const d = await r.json().catch(() => null);
     if (!r.ok || !d) throw new Error(`Decodo scrape HTTP ${r.status} for ${url}`);
-    const html = typeof d.content === 'string' ? d.content : (d.results && d.results[0] && d.results[0].content) || '';
-    if (!html) throw new Error(`Decodo scrape returned no content for ${url}`);
+    const res0 = d.results && d.results[0];
+    let html = typeof d.content === 'string' ? d.content : (res0 && res0.content) || '';
+    if (!html) throw new Error(`Decodo scrape returned no content (status ${res0 && res0.status_code}) for ${url}`);
+    // A rendered JSON endpoint arrives as the browser's <pre> wrapper.
+    if (/\.json(\?|$)/i.test(url) && /^\s*</.test(html)) {
+      const m = html.match(/<pre[^>]*>([\s\S]*?)<\/pre>/i);
+      if (m) html = m[1].replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    }
     return html;
   }
   if (unblockerDispatcher) {
@@ -655,8 +665,13 @@ module.exports = async (req, res) => {
         const stripSuffix = s => String(s || '').replace(/[,.]/g, ' ').replace(/\s+(jr|sr|ii|iii|iv|v)\s*$/i, '').replace(/\s+/g, ' ').trim();
         const slugM = url.match(/\/player\/([a-z0-9-]+?)(?:-\d+)?\/?$/i);
         const queries = [...new Set([p['Name'], stripSuffix(p['Name']), slugM ? slugM[1].replace(/-/g, ' ') : ''].filter(Boolean))];
-        for (const q of queries) {
-          for (const y of years) {
+        // Every lookup is a paid Decodo request now: try each name form in the
+        // sheet's class year first, and only the plain name in the other years.
+        const attempts = [];
+        for (const q of queries) for (const y of (cls ? [cls] : years)) attempts.push([q, y]);
+        if (cls) for (const y of years.filter(y => y !== cls)) attempts.push([queries[0], y]);
+        for (const [q, y] of attempts) {
+          {
             try {
               const body = await fetchText(`https://247sports.com/Season/${y}-Football/Recruits.json?Player.FullName=${encodeURIComponent(q)}`, true);
               for (const r of JSON.parse(body) || []) {
@@ -797,7 +812,7 @@ module.exports = async (req, res) => {
           const cands = bRows.slice(1).map((r, i) => ({ r, row: i + 2 }))
             .filter(({ r }) => /high/i.test(r[lvC] || '') && /247sports\.com/.test(r[urlC] || '') && r[nameC] && !clientKeys.has(nameKey(r[nameC])) && isBoardName(r[nameC]))
             .sort((a, b) => String(a.r[updC] || '').localeCompare(String(b.r[updC] || '')))
-            .slice(0, boardOnly ? 30 : 25);
+            .slice(0, boardOnly ? 20 : 10); // each board name ≈ 3 paid requests
           const bUpdates = [];
           const today = new Date().toISOString().slice(0, 10);
           const cellAt = (c, row, v) => (c >= 0 ? { range: `'Recruiting Info'!${colLetter(c)}${row}`, values: [[v]] } : null);

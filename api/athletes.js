@@ -40,10 +40,14 @@ async function lookupFetch(url, viaProxy = false) {
   if (process.env.DECODO_SCRAPE_TOKEN) {
     const u = await fetch('https://data.decodo.com/v1/scrape', {
       method: 'POST', headers: { Accept: 'application/json', Authorization: `Bearer ${process.env.DECODO_SCRAPE_TOKEN}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url }),
+      body: JSON.stringify({ url, proxy_pool: 'premium', headless: 'html' }), // rendered: 247's challenge needs JS
     });
     const d = await u.json().catch(() => null);
-    const html = d && (typeof d.content === 'string' ? d.content : (d.results && d.results[0] && d.results[0].content)) || '';
+    let html = d && (typeof d.content === 'string' ? d.content : (d.results && d.results[0] && d.results[0].content)) || '';
+    if (/\.json(\?|$)/i.test(url) && /^\s*</.test(html)) {
+      const m = html.match(/<pre[^>]*>([\s\S]*?)<\/pre>/i);
+      if (m) html = m[1].replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    }
     if (u.ok && html) return html;
   }
   const e = new Error('247Sports is blocking the server'); e.blocked = true; throw e;
