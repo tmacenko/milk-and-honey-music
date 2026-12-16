@@ -88,10 +88,6 @@ row hover highlight, own `overflow-x` container.
   247 composite + commitment/size/hometown for ranked recruits of the classes
   CFBD publishes (senior class only as of 2026-12): refresh-depth Module 3e
   and the recruit-search fallback. On3 is Cloudflare-walled too — not an option.
-  Meanwhile `lib/cfbd-recruits` (College Football Data, free key) supplies the
-  247 composite + commitment/size/hometown for ranked recruits of the classes
-  CFBD publishes (senior class only as of 2026-12): refresh-depth Module 3e
-  and the recruit-search fallback. On3 is Cloudflare-walled too — not an option.
 - NFL contracts sync from OverTheCap (overthecap.com serves plain Node
   fetches; `api/refresh-depth?task=cash`, parser `lib/nfl-pay.parseOtcPlayer`).
   One ajax POST (`action=get_player_search`) indexes every player; player
