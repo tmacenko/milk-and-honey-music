@@ -137,7 +137,7 @@ let unblockerDispatcher = null;
 if (process.env.DECODO_UNBLOCKER_URL && proxyFetch) {
   try { const u = require('undici'); unblockerDispatcher = new u.ProxyAgent({ uri: process.env.DECODO_UNBLOCKER_URL, requestTls: { rejectUnauthorized: false }, proxyTls: { rejectUnauthorized: false } }); } catch { /* undici unavailable */ }
 }
-async function fetchUnblocked(url) {
+async function fetchUnblocked(url, attempt = 0) {
   if (process.env.DECODO_SCRAPE_TOKEN) {
     const r = await fetch('https://data.decodo.com/v1/scrape', {
       method: 'POST', headers: { Accept: 'application/json', Authorization: `Bearer ${process.env.DECODO_SCRAPE_TOKEN}`, 'Content-Type': 'application/json' },
@@ -147,6 +147,8 @@ async function fetchUnblocked(url) {
       // + JS is $1.50/1K on the free plan — ~$5/month covers ~3.3K requests.
       body: JSON.stringify({ url, proxy_pool: 'premium', headless: 'html' }),
     });
+    // Free plan: 10 req/s — a burst answers 429; back off and retry twice.
+    if (r.status === 429 && attempt < 2) { await new Promise(ok => setTimeout(ok, 2000 * (attempt + 1))); return fetchUnblocked(url, attempt + 1); }
     const d = await r.json().catch(() => null);
     if (!r.ok || !d) throw new Error(`Decodo scrape HTTP ${r.status} for ${url}`);
     const res0 = d.results && d.results[0];
@@ -167,6 +169,9 @@ async function fetchUnblocked(url) {
   throw new Error(`${new URL(url).hostname} blocks the server (needs DECODO_SCRAPE_TOKEN or DECODO_UNBLOCKER_URL) for ${url}`);
 }
 async function fetchText(url, viaProxy = false) {
+  // 247/Spotrac always challenge the proxy too — with a scrape key, skip the
+  // wasted round trip (it was costing ~a third of the 5-minute budget).
+  if (viaProxy && process.env.DECODO_SCRAPE_TOKEN && UNBLOCK_HOSTS.test(new URL(url).hostname)) return fetchUnblocked(url);
   const opts = { headers: BROWSER_HEADERS, redirect: 'follow' };
   const useProxy = viaProxy && proxyDispatcher && proxyFetch;
   if (useProxy) opts.dispatcher = proxyDispatcher;
@@ -769,7 +774,7 @@ module.exports = async (req, res) => {
           }
           const h1 = html.search(/<h1[^>]*>/i);
           const head = h1 > 0 ? html.slice(0, h1) : html;
-          const imgs = [...head.matchAll(/data-src="(https:\/\/s3media\.247sports\.com\/Uploads\/Assets\/[^"]+?\.jpe?g)[^"]*"/gi)];
+          const imgs = [...head.matchAll(/(?:data-src|src)="(https:\/\/s3media\.247sports\.com\/Uploads\/Assets\/[^"]+?\.jpe?g)[^"]*"/gi)];
           if (!imgs.length) return;
           const url = imgs[imgs.length - 1][1].replace(/&amp;/g, '&') + '?width=400';
           const rowNum = await ensureAutoRow(t.name);
@@ -1721,6 +1726,7 @@ module.exports = async (req, res) => {
         }
         // Prune >60-day-old rows once a real backlog builds (append-only tab —
         // oldest rows sit directly under the header).
+        const dates = (histD.values || []).slice(1).map(r => String(r[0] || ''));
         const oldCount = dates.filter(d => { const t = new Date(d); return !isNaN(t) && (Date.now() - t.getTime()) / 86400000 > 60; }).length;
         if (oldCount > 600) {
           const metaR = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}?fields=sheets(properties(sheetId,title))`, { headers: { Authorization: `Bearer ${token}` } });
