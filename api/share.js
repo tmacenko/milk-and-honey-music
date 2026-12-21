@@ -43,18 +43,20 @@ const posKey = (pos) => { const i = POS_ORDER.indexOf(posGroup(pos)); return `${
 const nextCollegeSeason = (d = new Date()) => d.getUTCFullYear() + (d.getUTCMonth() >= 7 ? 1 : 0);
 const CLASS_IDX = { Freshman: 1, Sophomore: 2, Junior: 3, Senior: 4 };
 // Seasons a college player can still play, counting `season` (the coming
-// one): a five-year clock from the first college season — AppData firstYear
-// when staff set it, else derived from ESPN's class (a Freshman this past
-// season started this past season). Marked out for that season → 0. High
-// schoolers on a season roster are first-years → 5. Null = unknown.
+// one): four seasons of competition, from AppData firstYear when staff set it,
+// else from ESPN's eligibility class (a Freshman this past season has used
+// one). Marked out for that season → 0; marked returning → at least 1 (a
+// returning senior is on a redshirt/extra year). High schoolers on a season
+// roster are first-years → 4. Null = unknown.
 function eligibilityLeft(a, season, seasonRoster) {
-  if (a.level === 'High School') return seasonRoster ? 5 : null;
+  if (a.level === 'High School') return seasonRoster ? 4 : null;
   if (a.level !== 'College') return null;
-  if (nextMark(a, season) === 'out') return 0;
+  const mark = nextMark(a, season);
+  if (mark === 'out') return 0;
   const cls = CLASS_IDX[classYear(a)] || 0;
   const fy = parseInt(a.firstYear, 10) || (cls ? season - cls : 0);
   if (!fy) return null;
-  return Math.max(0, Math.min(5, 5 - (season - fy)));
+  return Math.max(mark === 'returning' ? 1 : 0, Math.min(4, 4 - (season - fy)));
 }
 const nextMark = (a, season) => { const m = String(a.nextSeason || '').match(/^(\d{4}):(returning|out)$/); return m && m[1] === String(season) ? m[2] : ''; };
 function liveOffers(a) {
@@ -124,7 +126,7 @@ function sanitizePlayer(a, on) {
     o.height = str(a.height, 12); o.weight = str(a.weight, 12);
     // College rows carry eligibility left (0–5 seasons) instead of a year label.
     o.year = hs ? str(a.classOf, 4) : '';
-    if (a.elig != null && Number.isFinite(Number(a.elig))) o.elig = Math.max(0, Math.min(5, Math.round(Number(a.elig))));
+    if (a.elig != null && Number.isFinite(Number(a.elig))) o.elig = Math.max(0, Math.min(4, Math.round(Number(a.elig))));
   }
   if (on.hometown) o.hometown = str(a.hometown, 60);
   if (on.socials) {
