@@ -100,7 +100,7 @@ const eligText = (a) => (a.elig == null ? '' : `${a.elig} yr${a.elig === 1 ? '' 
 // Football order for the position sort: offense QB→OL, defense DL→DB, specialists.
 const POS_ORDER = ['QB', 'RB', 'WR', 'TE', 'OL', 'DL', 'LB', 'DB', 'ST'];
 const posGroup = (pos) => { const p = String(pos || '').toUpperCase().trim();
-  return /^QB/.test(p) ? 'QB' : /^(RB|FB|HB)/.test(p) ? 'RB' : /^WR/.test(p) ? 'WR' : /^TE/.test(p) ? 'TE' : (/^(OT|OG|OL|IOL)/.test(p) || /^(C|G|T)$/.test(p)) ? 'OL'
+  return /^QB/.test(p) ? 'QB' : /^(RB|FB|HB)/.test(p) ? 'RB' : /^WR/.test(p) ? 'WR' : /^TE/.test(p) ? 'TE' : (/^(OT|OG|IOL|OL(?!B))/.test(p) || /^(C|G|T)$/.test(p)) ? 'OL'
     : /^(DT|DE|DL|NT|EDGE)/.test(p) ? 'DL' : /^(LB|ILB|OLB|MLB)/.test(p) ? 'LB' : /^(CB|DB|FS|SS|S|NB)/.test(p) ? 'DB' : /^(K|P|LS|PK)/.test(p) ? 'ST' : ''; };
 const posKey = (pos) => { const i = POS_ORDER.indexOf(posGroup(pos)); return `${i < 0 ? 9 : i}|${String(pos || '')}`; };
 const inches = (h) => { const m = String(h || '').match(/(\d+)\D+(\d+)/); return m ? +m[1] * 12 + +m[2] : 0; };

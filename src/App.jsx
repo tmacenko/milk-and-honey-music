@@ -12947,7 +12947,7 @@ function contractPosGroup(pos) {
   if (/^(RB|FB|HB)/.test(p)) return 'RB';
   if (/^WR/.test(p)) return 'WR';
   if (/^TE/.test(p)) return 'TE';
-  if (/^(OT|OG|OL)/.test(p) || /^(C|G|T)$/.test(p)) return 'OL';
+  if (/^(OT|OG|IOL|OL(?!B))/.test(p) || /^(C|G|T)$/.test(p)) return 'OL'; // OLB is a linebacker
   if (/^(DT|DE|DL|NT|EDGE)/.test(p)) return 'DL';
   if (/^(LB|ILB|OLB|MLB)/.test(p)) return 'LB';
   if (/^(CB|DB|FS|SS|S)/.test(p)) return 'DB';
