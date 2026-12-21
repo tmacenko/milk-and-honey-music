@@ -63,7 +63,7 @@
     .tm.out img{opacity:.4}
     .pl{display:flex;align-items:center;gap:10px;font-size:13.5px;font-weight:600;color:var(--text);letter-spacing:-.01em}
     .pl .ph{width:30px;height:30px;border-radius:50%;object-fit:cover;background:var(--raised);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--text2);flex-shrink:0}
-    .tm{display:inline-flex;align-items:center;gap:8px;color:var(--text)}.tm img{width:18px;height:18px;object-fit:contain}
+    .tm{display:inline-flex;align-items:center;gap:8px;color:var(--text)}.tm img{width:18px;height:18px;object-fit:contain}.tm .chip{line-height:1.4}
     .back{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--green);text-decoration:none;margin-bottom:20px}
     .hero{display:flex;gap:24px;align-items:center;flex-wrap:wrap}
     .hero .ph{width:120px;height:120px;border-radius:50%;object-fit:cover;background:var(--raised);display:flex;align-items:center;justify-content:center;font-size:32px;font-weight:700;color:var(--text2)}
@@ -148,7 +148,7 @@ function columns(rows) {
   return [
     { k: 'name', l: 'Player', v: a => a.name.toLowerCase(), h: a => `<div class="pl">${photo(a)}${esc(a.name)}</div>`, left: 1, p: 1, c: 'p' },
     { k: 'pos', l: 'Pos', v: a => posKey(a.position), h: a => esc(a.position), left: 1, c: 'n' },
-    { k: 'team', l: 'School / team', v: a => (a.team || '').toLowerCase(), h: a => `<span class="tm${a.portal === 'in portal' ? ' out' : ''}">${a.teamLogo ? `<img src="${esc(a.teamLogo)}" alt="" />` : ''}${esc(a.team)}</span>${a.portal === 'committed' ? ` <span class="chip g" style="margin-left:8px">From ${esc(a.portalFrom)}</span>` : a.portal ? ` <span class="chip g" style="margin-left:8px">In portal</span>` : ''}`, left: 1, c: 'wd' },
+    { k: 'team', l: 'School / team', v: a => (a.team || '').toLowerCase(), h: a => `<span class="tm${a.portal === 'in portal' ? ' out' : ''}">${a.teamLogo ? `<img src="${esc(a.teamLogo)}" alt="" />` : ''}${esc(a.team)}${a.portal === 'committed' ? `<span class="chip g">From ${esc(a.portalFrom)}</span>` : a.portal ? `<span class="chip g">In portal</span>` : ''}</span>`, left: 1, c: 'wd' },
     new Set(rows.map(a => a.level)).size > 1 && { k: 'level', l: 'Level', v: a => ({ NFL: 0, College: 1, 'High School': 2 })[a.level] ?? 9, h: a => esc(a.level === 'High School' ? 'HS' : a.level), left: 1 },
     S.measurables && has(a => a.elig != null) && { k: 'elig', l: 'Elig. left', v: a => (a.elig == null ? 9 : a.elig), h: a => esc(eligText(a)), left: 1 },
     S.measurables && has(a => a.year) && { k: 'year', l: 'Class', v: yearKey, h: a => esc(a.year), left: 1 },
