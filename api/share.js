@@ -94,13 +94,16 @@ async function resolveLive(live, on) {
   ]);
   const season = parseInt(live.season, 10) || nextCollegeSeason();
   const portal = athletesApi.parseRows(portalData).filter(r => String(r.season) === String(season));
+  // Hidden athletes (public = FALSE on the sheet) never appear on a live link,
+  // whichever way the link was built.
+  const visible = athletes.filter(a => a.public !== false);
   let list;
   if (live.kind === 'season') {
-    list = athletes.filter(a => (a.level === 'College' && (nextMark(a, season) === 'returning' || (nextMark(a, season) !== 'out' && classYear(a) !== 'Senior'))) || (a.level === 'High School' && String(a.classOf) === String(season)));
+    list = visible.filter(a => (a.level === 'College' && (nextMark(a, season) === 'returning' || (nextMark(a, season) !== 'out' && classYear(a) !== 'Senior'))) || (a.level === 'High School' && String(a.classOf) === String(season)));
     const byLast = n => { const w = String(n).toLowerCase().split(/\s+/); return `${w[w.length - 1]} ${w.slice(0, -1).join(' ')}`; };
     list.sort((x, y) => posKey(x.position).localeCompare(posKey(y.position)) || byLast(x.name).localeCompare(byLast(y.name)));
   } else {
-    const byKey = new Map(athletes.map(a => [nameKey(a.name), a]));
+    const byKey = new Map(visible.map(a => [nameKey(a.name), a]));
     list = (live.names || []).map(n => byKey.get(nameKey(n))).filter(Boolean);
   }
   return list.slice(0, 150).map(a => sanitizePlayer(livePlayer(a, portal, live.kind === 'season', season), on));

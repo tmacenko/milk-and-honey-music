@@ -46,6 +46,13 @@
     .chip{font-size:11px;font-weight:600;color:var(--text2);background:var(--raised);border:1px solid var(--border);border-radius:7px;padding:2px 8px;white-space:nowrap}
     .chip.g{color:var(--green);background:var(--green-s);border-color:var(--green-b)}
     .bar{margin:0 0 16px}
+    .tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+    .srch{display:flex;align-items:center;gap:8px;height:36px;padding:0 12px;background:var(--surface);border:1px solid var(--border);border-radius:9px;color:var(--text3);width:240px}
+    .srch:focus-within{border-color:var(--text3)}.srch svg{width:14px;height:14px;flex-shrink:0}
+    .srch input{border:none;outline:none;background:transparent;font:500 13px var(--ff);color:var(--text);width:100%;min-width:0}
+    .srch input::-webkit-search-cancel-button{-webkit-appearance:none}
+    .tools .tabs{margin-left:auto}
+    .empty{padding:48px 16px;text-align:center;font-size:13px;color:var(--text3);background:var(--surface);border:1px solid var(--border);border-radius:14px}
     .seg{display:flex;gap:2px;background:var(--raised);border:1px solid var(--border);border-radius:9px;padding:3px;height:36px}
     .seg button{font:600 13px var(--ff);padding:0 12px;border-radius:7px;border:none;background:transparent;color:var(--text2);cursor:pointer}
     .seg button.on{background:var(--surface);color:var(--text);box-shadow:var(--shadow)}
@@ -99,7 +106,7 @@
     .err{text-align:center;padding:96px 24px}.err h2{font-size:18px;font-weight:700}
     footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
     @media(max-width:640px){.wrap{padding:20px 16px 48px}.hdr{padding:12px 16px}.hdr .contact .who{display:none}.logos img{height:22px}h1{font-size:22px}.top{gap:12px;margin-bottom:16px;flex-wrap:nowrap;align-items:flex-start}.ttl{flex:1;min-width:0}.live{margin-top:6px}.dl{height:34px;padding:0 12px;margin-top:2px}.hero{gap:16px}.hero .ph{width:88px;height:88px;font-size:24px}.hero .btn{width:100%;justify-content:center}.grid{gap:8px}.card{padding:14px;gap:12px}.av .ph{width:56px;height:56px}
-      .seg{display:none}.tbl th,.tbl td{padding:9px 10px;font-size:12.5px}.tbl th.p,.tbl td.p{width:auto;min-width:0;padding-right:12px}.tbl th.wd,.tbl td.wd{width:auto;min-width:0}.pl{gap:8px;font-size:13px}.pl .ph{width:28px;height:28px}.tbl td.p::after,.tbl th.p::after{opacity:1}}
+      .seg:not(.srt){display:none}.tools{gap:8px;margin-bottom:12px}.srch{width:100%}.seg.srt{width:100%}.seg.srt button{flex:1}.tools .tabs{margin-left:0;width:100%}.tbl th,.tbl td{padding:9px 10px;font-size:12.5px}.tbl th.p,.tbl td.p{width:auto;min-width:0;padding-right:12px}.tbl th.wd,.tbl td.wd{width:auto;min-width:0}.pl{gap:8px;font-size:13px}.pl .ph{width:28px;height:28px}.tbl td.p::after,.tbl th.p::after{opacity:1}}
   </style>
 </head>
 <body>
@@ -111,7 +118,14 @@ const slug = (n) => String(n || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').re
 const initials = (n) => String(n || '').split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase();
 const reach = (a) => (a.igFollowers || 0) + (a.twitterFollowers || 0) + (a.tiktokFollowers || 0);
 const isZero = (v) => /^(|-|--|0|0\.0+|0-0|0\.0+%|0%)$/.test(String(v == null ? '' : v).trim());
-let data = null, err = '', level = 'All', sortKey = '', sortDir = 1;
+let data = null, err = '', level = 'All', sortKey = '', sortDir = 1, q = '', order = 'position';
+const lastName = n => { const w = String(n || '').toLowerCase().split(/\s+/); return `${w[w.length - 1]} ${w.slice(0, -1).join(' ')}`; };
+const ORDERS = {
+  position: (x, y) => posKey(x.position).localeCompare(posKey(y.position)) || lastName(x.name).localeCompare(lastName(y.name)),
+  school: (x, y) => (x.team || 'zzz').localeCompare(y.team || 'zzz') || lastName(x.name).localeCompare(lastName(y.name)),
+  name: (x, y) => lastName(x.name).localeCompare(lastName(y.name)),
+};
+const matches = a => { const t = q.trim().toLowerCase(); return !t || [a.name, a.team, a.position, a.hometown].some(v => String(v || '').toLowerCase().includes(t)); };
 const phone = () => window.innerWidth < 700;
 let view = 'table';
 try { view = localStorage.getItem('mh_share_view') || view; } catch { /* default */ }
@@ -180,13 +194,17 @@ function table(rows) {
 
 function list() {
   const levels = ['NFL', 'College', 'High School'].filter(l => data.athletes.some(a => a.level === l));
-  const shown = data.athletes.filter(a => level === 'All' || a.level === level);
+  const shown = data.athletes.filter(a => (level === 'All' || a.level === level) && matches(a)).sort(ORDERS[order] || ORDERS.position);
   return `${header()}<div class="wrap">
     <div class="top"><div class="ttl"><h1>${esc(data.title)}</h1>${data.live ? `<div class="live"><i></i>Live · updated ${esc(new Date(data.updatedAt || data.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</div>` : `<div class="live" style="color:var(--text3)">${shown.length} player${shown.length === 1 ? '' : 's'}</div>`}</div>
       <div class="ctl"><div class="seg"><button data-v="table" class="${view === 'table' ? 'on' : ''}">Table</button><button data-v="cards" class="${view === 'cards' ? 'on' : ''}">Cards</button></div><a class="dl" href="/api/share?id=${esc(encodeURIComponent(new URLSearchParams(location.search).get('id') || ''))}&format=pdf" download><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M2.5 13.5h11"/></svg>PDF</a></div></div>
     ${data.note ? `<div class="note" style="margin:0 0 20px">${esc(data.note)}</div>` : ''}
-    ${levels.length > 1 ? `<div class="bar"><div class="tabs">${['All', ...levels].map(l => `<button class="tab${l === level ? ' on' : ''}" data-l="${esc(l)}">${esc(l)}</button>`).join('')}</div></div>` : ''}
-    ${view === 'table' ? table(shown) : `<div class="grid">${shown.map(card).join('')}</div>`}
+    <div class="tools">
+      <label class="srch"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.5"/><path d="m13.5 13.5-3-3"/></svg><input id="q" type="search" placeholder="Search" value="${esc(q)}" autocomplete="off" /></label>
+      <div class="seg srt">${[['position', 'Position'], ['school', 'School'], ['name', 'Name']].map(([k, l]) => `<button data-o="${k}" class="${order === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      ${levels.length > 1 ? `<div class="tabs">${['All', ...levels].map(l => `<button class="tab${l === level ? ' on' : ''}" data-l="${esc(l)}">${esc(l)}</button>`).join('')}</div>` : ''}
+    </div>
+    ${shown.length ? (view === 'table' ? table(shown) : `<div class="grid">${shown.map(card).join('')}</div>`) : `<div class="empty">No players match “${esc(q)}”.</div>`}
     ${foot()}
   </div>`;
 }
@@ -273,7 +291,10 @@ function render() {
   app.innerHTML = list();
   document.title = `${data.title} — Milk & Honey Sports`;
   app.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => { level = b.dataset.l; render(); }));
-  app.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => { view = b.dataset.v; try { localStorage.setItem('mh_share_view', view); } catch { /* ok */ } render(); }));
+  app.querySelectorAll('.seg button[data-v]').forEach(b => b.addEventListener('click', () => { view = b.dataset.v; try { localStorage.setItem('mh_share_view', view); } catch { /* ok */ } render(); }));
+  app.querySelectorAll('.srt button').forEach(b => b.addEventListener('click', () => { order = b.dataset.o; sortKey = ''; render(); }));
+  const qi = app.querySelector('#q');
+  if (qi) qi.addEventListener('input', () => { q = qi.value; render(); const el = app.querySelector('#q'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
   app.querySelectorAll('.tbl th').forEach(th => th.addEventListener('click', () => { const k = th.dataset.k; if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = 1; } render(); }));
   app.querySelectorAll('.tbl tbody tr').forEach(tr => tr.addEventListener('click', () => { location.hash = 'p=' + tr.dataset.p; }));
 }
