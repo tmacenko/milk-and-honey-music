@@ -32,13 +32,17 @@
     .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
     .card{display:flex;gap:14px;align-items:center;padding:14px 16px;background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);text-decoration:none;transition:background .15s,border-color .15s;min-width:0}
     .card:hover{background:var(--raised);border-color:var(--border-l)}
-    .av{flex-shrink:0}.av .ph{width:52px;height:52px;border-radius:50%;object-fit:cover;background:var(--raised);display:flex;align-items:center;justify-content:center;font-weight:700;color:var(--text2)}
+    .av{flex-shrink:0}.av .ph{width:60px;height:60px;border-radius:50%;object-fit:cover;background:var(--raised);display:flex;align-items:center;justify-content:center;font-weight:700;color:var(--text2)}
     .card .bd{flex:1;min-width:0}
-    .card .tl{flex-shrink:0;width:30px;height:30px;object-fit:contain;margin-left:auto}
+    .card .rt{flex-shrink:0;display:flex;flex-direction:column;align-items:flex-end;gap:6px;margin-left:auto}
+    .card .tl{width:34px;height:30px;object-fit:contain}
     .card .tl.out{opacity:.4}
-    .nm{font-size:15px;font-weight:700;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .meta{font-size:12.5px;color:var(--text3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .nm{font-size:16px;font-weight:700;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .nm .pos{font-weight:500;color:var(--text3);margin-right:8px;letter-spacing:0}
+    .meta{font-size:13px;color:var(--text3);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .meta b{font-weight:500;color:var(--text2)}
     .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+    .chip.o{background:transparent;border-color:var(--border-l);border-radius:99px;padding:3px 10px;font-weight:500;color:var(--text2)}
     .chip{font-size:11px;font-weight:600;color:var(--text2);background:var(--raised);border:1px solid var(--border);border-radius:7px;padding:2px 8px;white-space:nowrap}
     .chip.g{color:var(--green);background:var(--green-s);border-color:var(--green-b)}
     .bar{margin:0 0 16px}
@@ -94,8 +98,8 @@
     .video{position:relative;padding-top:56.25%;border-radius:12px;overflow:hidden;background:#000}.video iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
     .err{text-align:center;padding:96px 24px}.err h2{font-size:18px;font-weight:700}
     footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
-    @media(max-width:640px){.wrap{padding:20px 16px 48px}.hdr{padding:12px 16px}.hdr .contact .who{display:none}.logos img{height:22px}h1{font-size:22px}.top{gap:14px;margin-bottom:16px}.ttl{flex:1 0 100%}.ctl{width:100%;justify-content:space-between}.live{margin-top:8px}.hero{gap:16px}.hero .ph{width:88px;height:88px;font-size:24px}.hero .btn{width:100%;justify-content:center}.grid{gap:8px}.card{padding:12px 14px;gap:12px}.av .ph{width:46px;height:46px}.card .tl{width:26px;height:26px}
-      .tbl th,.tbl td{padding:9px 10px;font-size:12.5px}.tbl th.p,.tbl td.p{width:auto;min-width:0;padding-right:12px}.tbl th.wd,.tbl td.wd{width:auto;min-width:0}.pl{gap:8px;font-size:13px}.pl .ph{width:28px;height:28px}.tbl td.p::after,.tbl th.p::after{opacity:1}}
+    @media(max-width:640px){.wrap{padding:20px 16px 48px}.hdr{padding:12px 16px}.hdr .contact .who{display:none}.logos img{height:22px}h1{font-size:22px}.top{gap:14px;margin-bottom:16px}.ttl{flex:1 0 100%}.ctl{width:100%;justify-content:space-between}.live{margin-top:8px}.hero{gap:16px}.hero .ph{width:88px;height:88px;font-size:24px}.hero .btn{width:100%;justify-content:center}.grid{gap:8px}.card{padding:14px;gap:12px}.av .ph{width:56px;height:56px}
+      .seg{display:none}.ctl{justify-content:flex-end}.tbl th,.tbl td{padding:9px 10px;font-size:12.5px}.tbl th.p,.tbl td.p{width:auto;min-width:0;padding-right:12px}.tbl th.wd,.tbl td.wd{width:auto;min-width:0}.pl{gap:8px;font-size:13px}.pl .ph{width:28px;height:28px}.tbl td.p::after,.tbl th.p::after{opacity:1}}
   </style>
 </head>
 <body>
@@ -108,8 +112,10 @@ const initials = (n) => String(n || '').split(/\s+/).map(w => w[0] || '').join('
 const reach = (a) => (a.igFollowers || 0) + (a.twitterFollowers || 0) + (a.tiktokFollowers || 0);
 const isZero = (v) => /^(|-|--|0|0\.0+|0-0|0\.0+%|0%)$/.test(String(v == null ? '' : v).trim());
 let data = null, err = '', level = 'All', sortKey = '', sortDir = 1;
-let view = window.innerWidth < 700 ? 'cards' : 'table';
+const phone = () => window.innerWidth < 700;
+let view = 'table';
 try { view = localStorage.getItem('mh_share_view') || view; } catch { /* default */ }
+if (phone()) view = 'cards'; // phones get cards only (the table needs a sideways scroll)
 const YEAR_RANK = { Freshman: 1, Sophomore: 2, Junior: 3, Senior: 4 };
 const eligText = (a) => (a.elig == null ? '' : `${a.elig} yr${a.elig === 1 ? '' : 's'}`);
 // Football order for the position sort: offense QB→OL, defense DL→DB, specialists.
@@ -134,10 +140,12 @@ function card(a) {
   if (S.offers && (a.offers || []).length) { const c = a.offers.find(o => o.committed); chips.push(c ? `<span class="chip g">Committed · ${esc(c.school)}</span>` : `<span class="chip">${a.offers.length} offer${a.offers.length === 1 ? '' : 's'}</span>`); }
   if (S.film && a.filmUrl) chips.push(`<span class="chip">Film</span>`);
   if (a.portal) chips.push(a.portal === 'committed' ? `<span class="chip g">From ${esc(a.portalFrom)}</span>` : `<span class="chip g">In portal</span>`);
-  if (eligText(a)) chips.unshift(`<span class="chip">${esc(eligText(a))} left</span>`);
-  else if (a.year) chips.unshift(`<span class="chip">${esc(a.level === 'High School' ? 'Class of ' + a.year : a.year)}</span>`);
-  if (S.measurables && (a.height || a.weight)) chips.push(`<span class="chip">${esc([ht(a.height), a.weight].filter(Boolean).join(' · '))}</span>`);
-  return `<a class="card" href="#p=${esc(slug(a.name))}"><div class="av">${photo(a)}</div><div class="bd"><div class="nm">${esc(a.name)}</div><div class="meta">${esc([a.position, a.team, S.hometown ? a.hometown : ''].filter(Boolean).join(' · '))}</div>${chips.length ? `<div class="chips">${chips.join('')}</div>` : ''}</div>${a.teamLogo ? `<img class="tl${a.portal === 'in portal' ? ' out' : ''}" src="${esc(a.teamLogo)}" alt="" />` : ''}</a>`;
+  // Right side: team logo over the eligibility pill. Without a logo the
+  // school name goes in the detail line instead.
+  const elig = a.elig != null ? `Elig. ${a.elig} Year${a.elig === 1 ? '' : 's'}` : a.year ? (a.level === 'High School' ? 'Class of ' + a.year : a.year) : '';
+  const size = S.measurables ? [ht(a.height), a.weight].filter(Boolean).map(esc).join('&nbsp; ') : '';
+  const detail = [size, [!a.teamLogo ? a.team : '', S.hometown ? a.hometown : ''].filter(Boolean).map(esc).join(' · ')].filter(Boolean).join(' <b>•</b> ');
+  return `<a class="card" href="#p=${esc(slug(a.name))}"><div class="av">${photo(a)}</div><div class="bd"><div class="nm">${a.position ? `<span class="pos">${esc(a.position)}</span>` : ''}${esc(a.name)}</div>${detail ? `<div class="meta">${detail}</div>` : ''}${chips.length ? `<div class="chips">${chips.join('')}</div>` : ''}</div><div class="rt">${a.teamLogo ? `<img class="tl${a.portal === 'in portal' ? ' out' : ''}" src="${esc(a.teamLogo)}" alt="${esc(a.team)}" title="${esc(a.team)}" />` : ''}${elig ? `<span class="chip o">${esc(elig)}</span>` : ''}</div></a>`;
 }
 
 // Columns follow what was shared; every header sorts.
