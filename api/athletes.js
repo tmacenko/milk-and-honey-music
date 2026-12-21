@@ -319,11 +319,13 @@ function teamLogoFor(level, nflTeam, college, override) {
   if (level === 'NFL') return override || '';
   if (level === 'College' && col) {
     if (COLLEGE_LOGOS[col]) return `https://a.espncdn.com/i/teamlogos/ncaa/500/${COLLEGE_LOGOS[col]}.png`;
-    const key = Object.keys(COLLEGE_LOGOS).find(k => collegeKeyMatch(col, k));
-    if (key) return `https://a.espncdn.com/i/teamlogos/ncaa/500/${COLLEGE_LOGOS[key]}.png`;
+    // Exact program names from the full list win before the hand list's
+    // word match, so "Tennessee Tech" doesn't borrow Tennessee's logo.
     const plain = col.replace(/^the\s+/, '').replace(/\s+(university|univ\.?)$/, '').replace(/^university of\s+/, '').trim();
     const all = COLLEGE_LOGOS_ALL[col] || COLLEGE_LOGOS_ALL[plain];
     if (all) return `https://a.espncdn.com/i/teamlogos/ncaa/500/${all}.png`;
+    const key = Object.keys(COLLEGE_LOGOS).find(k => collegeKeyMatch(col, k));
+    if (key) return `https://a.espncdn.com/i/teamlogos/ncaa/500/${COLLEGE_LOGOS[key]}.png`;
   }
   return override || '';
 }
