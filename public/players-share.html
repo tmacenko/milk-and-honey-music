@@ -44,7 +44,8 @@
     .tbl th{cursor:pointer;user-select:none}.tbl th:hover,.tbl th.on{color:var(--text)}
     .tbl td{background:var(--surface);transition:background .12s}
     .tbl tbody tr{cursor:pointer}.tbl tbody tr:hover td{background:#f7f7f8}
-    .tbl td.p,.tbl th.p{position:sticky;left:0;z-index:1;width:100%}
+    .tbl td.p,.tbl th.p{position:sticky;left:0;z-index:1}
+    @media (min-width:700px){.tbl td.p,.tbl th.p{width:100%}}
     .tbl th.l,.tbl td.l{padding-right:28px}
     .tm.out img{opacity:.4}
     .pl{display:flex;align-items:center;gap:12px;font-size:14px;font-weight:600;color:var(--text)}
