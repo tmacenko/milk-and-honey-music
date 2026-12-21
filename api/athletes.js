@@ -377,6 +377,7 @@ function mergeAthlete(row, ext, level) {
     committedTo: (level === 'High School' ? (row['Committed'] || row['Commitment'] || '') : '') || ext['committedTo'] || '',
     yearInSchool: ext['yearInSchool'] || '',
     espnClass: ext['espnClass'] || '',
+    firstYear: ext['firstYear'] || '', // first college season (YYYY); eligibility left on shares = 5-year clock from here, else derived from espnClass
     nextSeason: ext['nextSeason'] || '', // staff-only: "YYYY:returning" | "YYYY:out" | '' — overrides the class-year rule on that season's roster share
     offers247: ext['offers247'] || '', // staff-only (not in PUBLIC_FIELDS): JSON [[school, offered, status]]
     draftYear: ext['draftYear'] || '',
@@ -634,7 +635,8 @@ async function saveAthlete(token, body) {
   // 2) AppData updates (find row by name; append if absent).
   const app = await sheetGet(token, 'AppData!A:AZ');
   const appRows = app.values || [];
-  const appHeaders = (appRows[0] || []).map(h => String(h || '').trim());
+  let appHeaders = (appRows[0] || []).map(h => String(h || '').trim());
+  if (a.firstYear !== undefined && !appHeaders.some(h => h.toLowerCase() === 'firstyear')) appHeaders = await ensureTabCols(token, { title: 'AppData', ensureCols: ['firstYear'] }, appHeaders);
   const nameCol = appHeaders.findIndex(h => h.toLowerCase() === 'name');
   const extVals = {
     bio: a.bio, hometown: a.hometown, height: a.height, weight: a.weight,
@@ -648,6 +650,7 @@ async function saveAthlete(token, body) {
     contractValue: a.contractYearly,
     contractSeason: a.contractSeason,
     filmUrl: a.filmUrl,
+    firstYear: a.firstYear === undefined ? undefined : String(a.firstYear || '').replace(/\D/g, '').slice(0, 4),
     // Kept in sync with the level tab's Address column (parse prefers that).
     address: a.address,
     status: a.status, tiktok: a.tiktok,

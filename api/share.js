@@ -34,6 +34,22 @@ const athletesApi = require('./athletes');
 const nameKey = s => String(s || '').toLowerCase().replace(/[^a-z]/g, '');
 const parseReach = v => { if (!v) return 0; const t = String(v).trim().toUpperCase(); const n = parseFloat(t.replace(/[^0-9.]/g, '')) || 0; return t.includes('M') ? n * 1e6 : t.includes('K') ? n * 1e3 : n; };
 const classYear = a => a.espnClass || a.yearInSchool || '';
+const nextCollegeSeason = (d = new Date()) => d.getUTCFullYear() + (d.getUTCMonth() >= 7 ? 1 : 0);
+const CLASS_IDX = { Freshman: 1, Sophomore: 2, Junior: 3, Senior: 4 };
+// Seasons a college player can still play, counting `season` (the coming
+// one): a five-year clock from the first college season — AppData firstYear
+// when staff set it, else derived from ESPN's class (a Freshman this past
+// season started this past season). Marked out for that season → 0. High
+// schoolers on a season roster are first-years → 5. Null = unknown.
+function eligibilityLeft(a, season, seasonRoster) {
+  if (a.level === 'High School') return seasonRoster ? 5 : null;
+  if (a.level !== 'College') return null;
+  if (nextMark(a, season) === 'out') return 0;
+  const cls = CLASS_IDX[classYear(a)] || 0;
+  const fy = parseInt(a.firstYear, 10) || (cls ? season - cls : 0);
+  if (!fy) return null;
+  return Math.max(0, Math.min(5, 5 - (season - fy)));
+}
 const nextMark = (a, season) => { const m = String(a.nextSeason || '').match(/^(\d{4}):(returning|out)$/); return m && m[1] === String(season) ? m[2] : ''; };
 function liveOffers(a) {
   let list = []; try { list = JSON.parse(a.offers247 || '[]'); } catch { list = []; }
@@ -41,7 +57,7 @@ function liveOffers(a) {
   return (Array.isArray(list) ? list : []).filter(r => Array.isArray(r) && r[0]).map(r => ({ school: String(r[0]), logo: athletesApi.teamLogoFor('College', '', String(r[0]), '') || '', committed: /commit/i.test(String(r[2] || '')) || (!!committedTo && committedTo === String(r[0]).toLowerCase()) }));
 }
 // Same shape the share builder sends (mapPlayer in App.jsx).
-function livePlayer(a, portal, seasonRoster) {
+function livePlayer(a, portal, seasonRoster, season) {
   const p = a.level === 'College' ? portal.find(r => r.client === a.name && r.status !== 'withdrawn') : null;
   // Portal entrants keep the school they're leaving until they commit; the
   // season roster lists a high schooler under the college they're headed to.
@@ -56,6 +72,7 @@ function livePlayer(a, portal, seasonRoster) {
     name: a.name, level, position: a.position, jerseyNumber: a.jerseyNumber, team, photoUrl: a.photoUrl, teamLogo,
     portal: p ? (p.destination ? 'committed' : 'in portal') : '', portalFrom: p ? (p.origin || a.college || '') : '', portalTo: p ? (p.destination || '') : '',
     height: a.height, weight: a.weight, year, classOf: seasonRoster ? '' : a.classOf, hometown: a.hometown,
+    elig: eligibilityLeft(a, season, seasonRoster), firstYear: a.firstYear, nextSeason: a.nextSeason, espnClass: a.espnClass, yearInSchool: a.yearInSchool,
     instagram: a.instagram, twitter: a.twitter, tiktok: a.tiktok,
     igFollowers: parseReach(a.igFollowers), twitterFollowers: parseReach(a.twitterFollowers), tiktokFollowers: parseReach(a.tiktokFollowers),
     growth7d: a.growth7d, growth7dPct: a.growth7dPct, interests: a.interests,
@@ -67,12 +84,12 @@ async function resolveLive(live, on) {
   const token = await athletesApi.getToken();
   const [{ athletes }, portalData] = await Promise.all([
     athletesApi.loadAthletes(token),
-    live.kind === 'season' ? athletesApi.sheetGet(token, "'TransferPortal'!A:S").catch(() => ({ values: [] })) : { values: [] },
+    athletesApi.sheetGet(token, "'TransferPortal'!A:S").catch(() => ({ values: [] })), // portal tags on both kinds
   ]);
-  const portal = athletesApi.parseRows(portalData).filter(r => String(r.season) === String(live.season));
+  const season = parseInt(live.season, 10) || nextCollegeSeason();
+  const portal = athletesApi.parseRows(portalData).filter(r => String(r.season) === String(season));
   let list;
   if (live.kind === 'season') {
-    const season = live.season;
     list = athletes.filter(a => (a.level === 'College' && (nextMark(a, season) === 'returning' || (nextMark(a, season) !== 'out' && classYear(a) !== 'Senior'))) || (a.level === 'High School' && String(a.classOf) === String(season)));
     const byLast = n => { const w = String(n).toLowerCase().split(/\s+/); return `${w[w.length - 1]} ${w.slice(0, -1).join(' ')}`; };
     list.sort((x, y) => byLast(x.name).localeCompare(byLast(y.name)));
@@ -80,7 +97,7 @@ async function resolveLive(live, on) {
     const byKey = new Map(athletes.map(a => [nameKey(a.name), a]));
     list = (live.names || []).map(n => byKey.get(nameKey(n))).filter(Boolean);
   }
-  return list.slice(0, 150).map(a => sanitizePlayer(livePlayer(a, portal, live.kind === 'season'), on));
+  return list.slice(0, 150).map(a => sanitizePlayer(livePlayer(a, portal, live.kind === 'season', season), on));
 }
 const str = (v, n = 120) => (v == null ? '' : String(v).slice(0, n));
 const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
@@ -96,7 +113,9 @@ function sanitizePlayer(a, on) {
   if (['in portal', 'committed'].includes(a.portal)) { o.portal = a.portal; o.portalFrom = str(a.portalFrom, 80); o.portalTo = str(a.portalTo, 80); }
   if (on.measurables) {
     o.height = str(a.height, 12); o.weight = str(a.weight, 12);
-    o.year = hs ? str(a.classOf, 4) : a.level === 'College' ? str(a.year, 20) : '';
+    // College rows carry eligibility left (0–5 seasons) instead of a year label.
+    o.year = hs ? str(a.classOf, 4) : '';
+    if (a.elig != null && Number.isFinite(Number(a.elig))) o.elig = Math.max(0, Math.min(5, Math.round(Number(a.elig))));
   }
   if (on.hometown) o.hometown = str(a.hometown, 60);
   if (on.socials) {
@@ -644,7 +663,7 @@ async function buildRosterTablePdf(data) {
   const cols = [
     { key: 'name', label: 'PLAYER', w: 0.25 },
     ...(on('position') ? [{ key: 'position', label: 'POS', w: 0.07 }] : []),
-    ...(on('class') ? [{ key: 'class', label: 'CLASS', w: 0.10 }] : []),
+    ...(on('class') ? [{ key: 'class', label: String(data.classLabel || 'CLASS').toUpperCase().slice(0, 16), w: 0.10 }] : []),
     ...(on('team') ? [{ key: 'team', label: String(data.teamLabel || 'Team / School').toUpperCase(), w: 0.24 }] : []),
     ...(on('agent') ? [{ key: 'agent', label: 'AGENT', w: 0.21 }] : []),
     ...(on('reach') ? [{ key: 'reach', label: 'SOCIAL REACH', w: 0.11 }] : []),
