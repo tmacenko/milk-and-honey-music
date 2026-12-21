@@ -142,7 +142,7 @@ const inches = (h) => { const m = String(h || '').match(/(\d+)\D+(\d+)/); return
 const ht = (h) => { const m = String(h || '').match(/^\s*(\d)\s*(?:'|ft|-|\s)\s*(\d{1,2})/i); return m ? `${m[1]}'${m[2]}"` : String(h || ''); };
 const app = document.getElementById('app');
 const header = () => `<div class="hdr"><div class="logos"><img src="/mh-logo.png" alt="Milk &amp; Honey" /></div>${data && data.contact ? `<div class="contact"><span class="who">${esc(data.contact.name)}${data.contact.email ? ' ·' : ''}</span>${data.contact.email ? `<a href="mailto:${esc(data.contact.email)}">Email</a>` : ''}</div>` : ''}</div>`;
-const photo = (a) => a.photoUrl ? `<img class="ph" src="${esc(a.photoUrl)}" alt="" />` : `<div class="ph">${esc(initials(a.name))}</div>`;
+const photo = (a) => a.photoUrl ? `<img class="ph" src="${esc(a.photoUrl)}" alt="" loading="lazy" decoding="async" />` : `<div class="ph">${esc(initials(a.name))}</div>`;
 const roleText = (a) => a.depthRank ? `${a.depthRank === 1 ? 'Starter' : a.depthRank === 2 ? '2nd string' : a.depthRank === 3 ? '3rd string' : a.depthRank + 'th string'}${a.depthPos ? ' · ' + a.depthPos : ''}` : '';
 
 function card(a) {
@@ -192,9 +192,19 @@ function table(rows) {
     <tbody>${sorted.map(a => `<tr data-p="${esc(slug(a.name))}">${cols.map(x => `<td class="${x.left ? 'l' : ''}${x.p ? ' p' : ''}${x.c ? ' ' + x.c : ''}">${x.h(a)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 
+const shownNow = () => data.athletes.filter(a => (level === 'All' || a.level === level) && matches(a)).sort(ORDERS[order] || ORDERS.position);
+// The results alone — re-rendered on every keystroke without touching the
+// search box, so typing stays instant.
+function results(shown) {
+  return shown.length ? (view === 'table' ? table(shown) : `<div class="grid">${shown.map(card).join('')}</div>`) : `<div class="empty">No players match “${esc(q)}”.</div>`;
+}
+function bindResults() {
+  app.querySelectorAll('.tbl th').forEach(th => th.addEventListener('click', () => { const k = th.dataset.k; if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = 1; } render(); }));
+  app.querySelectorAll('.tbl tbody tr').forEach(tr => tr.addEventListener('click', () => { location.hash = 'p=' + tr.dataset.p; }));
+}
 function list() {
   const levels = ['NFL', 'College', 'High School'].filter(l => data.athletes.some(a => a.level === l));
-  const shown = data.athletes.filter(a => (level === 'All' || a.level === level) && matches(a)).sort(ORDERS[order] || ORDERS.position);
+  const shown = shownNow();
   return `${header()}<div class="wrap">
     <div class="top"><div class="ttl"><h1>${esc(data.title)}</h1>${data.live ? `<div class="live"><i></i>Live · updated ${esc(new Date(data.updatedAt || data.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</div>` : `<div class="live" style="color:var(--text3)">${shown.length} player${shown.length === 1 ? '' : 's'}</div>`}</div>
       <div class="ctl"><div class="seg"><button data-v="table" class="${view === 'table' ? 'on' : ''}">Table</button><button data-v="cards" class="${view === 'cards' ? 'on' : ''}">Cards</button></div><a class="dl" href="/api/share?id=${esc(encodeURIComponent(new URLSearchParams(location.search).get('id') || ''))}&format=pdf" download><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M2.5 13.5h11"/></svg>PDF</a></div></div>
@@ -204,7 +214,7 @@ function list() {
       <div class="seg srt">${[['position', 'Position'], ['school', 'School'], ['name', 'Name']].map(([k, l]) => `<button data-o="${k}" class="${order === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       ${levels.length > 1 ? `<div class="tabs">${['All', ...levels].map(l => `<button class="tab${l === level ? ' on' : ''}" data-l="${esc(l)}">${esc(l)}</button>`).join('')}</div>` : ''}
     </div>
-    ${shown.length ? (view === 'table' ? table(shown) : `<div class="grid">${shown.map(card).join('')}</div>`) : `<div class="empty">No players match “${esc(q)}”.</div>`}
+    <div id="results">${results(shown)}</div>
     ${foot()}
   </div>`;
 }
@@ -294,9 +304,13 @@ function render() {
   app.querySelectorAll('.seg button[data-v]').forEach(b => b.addEventListener('click', () => { view = b.dataset.v; try { localStorage.setItem('mh_share_view', view); } catch { /* ok */ } render(); }));
   app.querySelectorAll('.srt button').forEach(b => b.addEventListener('click', () => { order = b.dataset.o; sortKey = ''; render(); }));
   const qi = app.querySelector('#q');
-  if (qi) qi.addEventListener('input', () => { q = qi.value; render(); const el = app.querySelector('#q'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
-  app.querySelectorAll('.tbl th').forEach(th => th.addEventListener('click', () => { const k = th.dataset.k; if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = 1; } render(); }));
-  app.querySelectorAll('.tbl tbody tr').forEach(tr => tr.addEventListener('click', () => { location.hash = 'p=' + tr.dataset.p; }));
+  let pending = 0;
+  if (qi) qi.addEventListener('input', () => {
+    q = qi.value;
+    cancelAnimationFrame(pending);
+    pending = requestAnimationFrame(() => { const box = app.querySelector('#results'); if (box) { box.innerHTML = results(shownNow()); bindResults(); } });
+  });
+  bindResults();
 }
 
 window.addEventListener('hashchange', render);
