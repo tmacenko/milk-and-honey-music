@@ -34,6 +34,12 @@ const athletesApi = require('./athletes');
 const nameKey = s => String(s || '').toLowerCase().replace(/[^a-z]/g, '');
 const parseReach = v => { if (!v) return 0; const t = String(v).trim().toUpperCase(); const n = parseFloat(t.replace(/[^0-9.]/g, '')) || 0; return t.includes('M') ? n * 1e6 : t.includes('K') ? n * 1e3 : n; };
 const classYear = a => a.espnClass || a.yearInSchool || '';
+// Football order for roster sorting: offense QB→OL, defense DL→DB, specialists.
+const POS_ORDER = ['QB', 'RB', 'WR', 'TE', 'OL', 'DL', 'LB', 'DB', 'ST'];
+const posGroup = (pos) => { const p = String(pos || '').toUpperCase().trim();
+  return /^QB/.test(p) ? 'QB' : /^(RB|FB|HB)/.test(p) ? 'RB' : /^WR/.test(p) ? 'WR' : /^TE/.test(p) ? 'TE' : (/^(OT|OG|IOL|OL(?!B))/.test(p) || /^(C|G|T)$/.test(p)) ? 'OL'
+    : /^(DT|DE|DL|NT|EDGE)/.test(p) ? 'DL' : /^(LB|ILB|OLB|MLB)/.test(p) ? 'LB' : /^(CB|DB|FS|SS|S|NB)/.test(p) ? 'DB' : /^(K|P|LS|PK)/.test(p) ? 'ST' : ''; };
+const posKey = (pos) => { const i = POS_ORDER.indexOf(posGroup(pos)); return `${i < 0 ? 9 : i}|${String(pos || '')}`; };
 const nextCollegeSeason = (d = new Date()) => d.getUTCFullYear() + (d.getUTCMonth() >= 7 ? 1 : 0);
 const CLASS_IDX = { Freshman: 1, Sophomore: 2, Junior: 3, Senior: 4 };
 // Seasons a college player can still play, counting `season` (the coming
@@ -92,7 +98,7 @@ async function resolveLive(live, on) {
   if (live.kind === 'season') {
     list = athletes.filter(a => (a.level === 'College' && (nextMark(a, season) === 'returning' || (nextMark(a, season) !== 'out' && classYear(a) !== 'Senior'))) || (a.level === 'High School' && String(a.classOf) === String(season)));
     const byLast = n => { const w = String(n).toLowerCase().split(/\s+/); return `${w[w.length - 1]} ${w.slice(0, -1).join(' ')}`; };
-    list.sort((x, y) => byLast(x.name).localeCompare(byLast(y.name)));
+    list.sort((x, y) => posKey(x.position).localeCompare(posKey(y.position)) || byLast(x.name).localeCompare(byLast(y.name)));
   } else {
     const byKey = new Map(athletes.map(a => [nameKey(a.name), a]));
     list = (live.names || []).map(n => byKey.get(nameKey(n))).filter(Boolean);

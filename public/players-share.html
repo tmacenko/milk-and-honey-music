@@ -34,7 +34,6 @@
     .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
     .chip{font-size:11px;font-weight:600;color:var(--text2);background:var(--raised);border:1px solid var(--border);border-radius:7px;padding:2px 8px;white-space:nowrap}
     .chip.g{color:var(--green);background:var(--green-s);border-color:var(--green-b)}
-    .dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--green);vertical-align:middle}
     .bar{margin:20px 0 16px}
     .seg{display:flex;gap:4px;background:var(--raised);border:1px solid var(--border);border-radius:10px;padding:4px}
     .seg button{font:600 13px var(--ff);padding:4px 12px;border-radius:8px;border:none;background:transparent;color:var(--text2);cursor:pointer}
@@ -45,7 +44,9 @@
     .tbl th{cursor:pointer;user-select:none}.tbl th:hover,.tbl th.on{color:var(--text)}
     .tbl td{background:var(--surface);transition:background .12s}
     .tbl tbody tr{cursor:pointer}.tbl tbody tr:hover td{background:#f7f7f8}
-    .tbl td.p,.tbl th.p{position:sticky;left:0;z-index:1}
+    .tbl td.p,.tbl th.p{position:sticky;left:0;z-index:1;width:100%}
+    .tbl th.l,.tbl td.l{padding-right:28px}
+    .tm.out img{opacity:.4}
     .pl{display:flex;align-items:center;gap:12px;font-size:14px;font-weight:600;color:var(--text)}
     .pl .ph{width:36px;height:36px;border-radius:50%;object-fit:cover;background:var(--raised);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:var(--text2);flex-shrink:0}
     .tm{display:inline-flex;align-items:center;gap:8px;color:var(--text)}.tm img{width:20px;height:20px;object-fit:contain}
@@ -130,10 +131,9 @@ function columns(rows) {
   return [
     { k: 'name', l: 'Player', v: a => a.name.toLowerCase(), h: a => `<div class="pl">${photo(a)}${esc(a.name)}</div>`, left: 1, p: 1 },
     { k: 'pos', l: 'Pos', v: a => posKey(a.position), h: a => esc(a.position), left: 1 },
-    { k: 'team', l: 'School / team', v: a => (a.team || '').toLowerCase(), h: a => `<span class="tm">${a.teamLogo ? `<img src="${esc(a.teamLogo)}" alt="" />` : ''}${esc(a.team)}</span>${a.portal === 'committed' ? ` <span class="chip g" style="margin-left:6px">Transfer from ${esc(a.portalFrom)}</span>` : ''}`, left: 1 },
-    has(a => a.portal) && { k: 'portal', l: 'Transfer portal', v: a => (a.portal ? 0 : 1), h: a => (a.portal ? `<span class="dot" title="${esc(a.portal === 'committed' ? 'Transfer from ' + a.portalFrom : 'In the transfer portal')}"></span>` : '') },
+    { k: 'team', l: 'School / team', v: a => (a.team || '').toLowerCase(), h: a => `<span class="tm${a.portal === 'in portal' ? ' out' : ''}">${a.teamLogo ? `<img src="${esc(a.teamLogo)}" alt="" />` : ''}${esc(a.team)}</span>${a.portal === 'committed' ? ` <span class="chip g" style="margin-left:6px">From ${esc(a.portalFrom)}</span>` : a.portal ? ` <span class="chip" style="margin-left:6px">In portal</span>` : ''}`, left: 1 },
     new Set(rows.map(a => a.level)).size > 1 && { k: 'level', l: 'Level', v: a => ({ NFL: 0, College: 1, 'High School': 2 })[a.level] ?? 9, h: a => esc(a.level === 'High School' ? 'HS' : a.level), left: 1 },
-    S.measurables && has(a => a.elig != null) && { k: 'elig', l: 'Eligibility left', v: a => (a.elig == null ? 9 : a.elig), h: a => esc(eligText(a)), left: 1 },
+    S.measurables && has(a => a.elig != null) && { k: 'elig', l: 'Elig. left', v: a => (a.elig == null ? 9 : a.elig), h: a => esc(eligText(a)), left: 1 },
     S.measurables && has(a => a.year) && { k: 'year', l: 'Class', v: yearKey, h: a => esc(a.year), left: 1 },
     S.measurables && has(a => a.height) && { k: 'ht', l: 'Ht', v: a => inches(a.height), h: a => esc(ht(a.height)) },
     S.measurables && has(a => a.weight) && { k: 'wt', l: 'Wt', v: a => parseInt(a.weight, 10) || 0, h: a => esc(a.weight) },
