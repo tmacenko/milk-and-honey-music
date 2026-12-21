@@ -14,9 +14,14 @@
     a{color:inherit}
     .hdr{position:sticky;top:0;z-index:10;background:rgba(255,255,255,0.94);border-bottom:1px solid var(--border);padding:12px 40px;display:flex;align-items:center;justify-content:space-between;gap:12px}
     .logos{display:flex;align-items:center;gap:12px}.logos img{height:26px}.logos .sep{width:1px;height:20px;background:var(--border-l)}
-    .wrap{padding:32px 40px 64px}
+    .wrap{max-width:1360px;margin:0 auto;padding:28px 40px 64px}
+    .top{display:flex;justify-content:space-between;align-items:flex-start;gap:24px;flex-wrap:wrap;margin-bottom:20px}
+    .ttl{min-width:0}
+    .live{display:inline-flex;align-items:center;gap:7px;margin-top:10px;font-size:12px;font-weight:500;color:var(--text3)}
+    .live i{width:7px;height:7px;border-radius:99px;background:var(--green);box-shadow:0 0 0 3px var(--green-s)}
+    .ctl{display:flex;align-items:center;gap:8px;flex-shrink:0}
     .eyebrow{font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--text3)}
-    h1{font-size:28px;font-weight:800;letter-spacing:-.03em;line-height:1.1}
+    h1{font-size:26px;font-weight:800;letter-spacing:-.03em;line-height:1.15}
     .sub{font-size:13px;color:var(--text2);margin-top:8px}
     .note{margin-top:16px;padding:16px;background:var(--surface);border:1px solid var(--border);border-radius:14px;font-size:15px;line-height:1.55;color:var(--text2);white-space:pre-wrap}
     .contact{display:flex;align-items:center;gap:12px;font-size:13px;color:var(--text2)}
@@ -24,35 +29,41 @@
     .tabs{display:flex;gap:8px;flex-wrap:wrap}
     .tab{padding:6px 14px;border-radius:99px;border:1px solid var(--border-l);background:transparent;color:var(--text2);font:600 13px var(--ff);cursor:pointer}
     .tab:hover{color:var(--text)}.tab.on{border-color:var(--text);background:var(--surface);color:var(--text)}
-    .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px;margin-top:24px}
-    .card{display:flex;gap:12px;align-items:center;padding:16px;background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);text-decoration:none;transition:background .15s,border-color .15s}
+    .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
+    .card{display:flex;gap:14px;align-items:center;padding:14px 16px;background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);text-decoration:none;transition:background .15s,border-color .15s;min-width:0}
     .card:hover{background:var(--raised);border-color:var(--border-l)}
-    .av{position:relative;flex-shrink:0}.av .ph{width:64px;height:64px;border-radius:50%;object-fit:cover;background:var(--raised);display:flex;align-items:center;justify-content:center;font-weight:700;color:var(--text2)}
-    .av .tl{position:absolute;right:-4px;bottom:-4px;width:24px;height:24px;object-fit:contain;background:var(--surface);border-radius:50%;padding:2px}
-    .nm{font-size:15px;font-weight:700;letter-spacing:-.01em}
-    .meta{font-size:12px;color:var(--text3);margin-top:2px}
+    .av{flex-shrink:0}.av .ph{width:52px;height:52px;border-radius:50%;object-fit:cover;background:var(--raised);display:flex;align-items:center;justify-content:center;font-weight:700;color:var(--text2)}
+    .card .bd{flex:1;min-width:0}
+    .card .tl{flex-shrink:0;width:30px;height:30px;object-fit:contain;margin-left:auto}
+    .card .tl.out{opacity:.4}
+    .nm{font-size:15px;font-weight:700;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .meta{font-size:12.5px;color:var(--text3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
     .chip{font-size:11px;font-weight:600;color:var(--text2);background:var(--raised);border:1px solid var(--border);border-radius:7px;padding:2px 8px;white-space:nowrap}
     .chip.g{color:var(--green);background:var(--green-s);border-color:var(--green-b)}
-    .bar{margin:20px 0 16px}
-    .seg{display:flex;gap:4px;background:var(--raised);border:1px solid var(--border);border-radius:10px;padding:4px}
-    .seg button{font:600 13px var(--ff);padding:4px 12px;border-radius:8px;border:none;background:transparent;color:var(--text2);cursor:pointer}
+    .bar{margin:0 0 16px}
+    .seg{display:flex;gap:2px;background:var(--raised);border:1px solid var(--border);border-radius:9px;padding:3px;height:36px}
+    .seg button{font:600 13px var(--ff);padding:0 12px;border-radius:7px;border:none;background:transparent;color:var(--text2);cursor:pointer}
     .seg button.on{background:var(--surface);color:var(--text);box-shadow:var(--shadow)}
-    .dl{font:600 13px var(--ff);padding:8px 14px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);text-decoration:none;white-space:nowrap}
-    .dl:hover{background:var(--raised)}
-    .tbl{background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);overflow-x:auto;margin-top:24px}
+    .dl{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:9px;border:1px solid var(--border);background:var(--surface);color:var(--text);font:600 13px var(--ff);text-decoration:none;white-space:nowrap}
+    .dl:hover{background:var(--raised)}.dl svg{width:14px;height:14px}
+    .tbl{background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);overflow-x:auto}
+    .tbl table{table-layout:auto}
+    .tbl th,.tbl td{padding:10px 14px}
+    .tbl th:first-child,.tbl td:first-child{padding-left:18px}.tbl th:last-child,.tbl td:last-child{padding-right:18px}
+    .tbl th.p,.tbl td.p{width:30%;min-width:220px}
+    .tbl th.w,.tbl td.w{width:22%;min-width:160px}
+    .tbl th.n,.tbl td.n{width:64px}
+    .tbl th.l,.tbl td.l{padding-right:20px}
     .tbl th{cursor:pointer;user-select:none}.tbl th:hover,.tbl th.on{color:var(--text)}
     .tbl td{background:var(--surface);transition:background .12s}
     .tbl tbody tr{cursor:pointer}.tbl tbody tr:hover td{background:#f7f7f8}
     .tbl td.p,.tbl th.p{position:sticky;left:0;z-index:1}
-    @media (min-width:700px){.tbl td.p,.tbl th.p{width:100%}}
-    @media (max-width:699px){.tbl th,.tbl td{padding:10px 12px}.tbl th.l,.tbl td.l{padding-right:16px}.pl{gap:10px}}
-    .tbl th.l,.tbl td.l{padding-right:28px}
+    .tbl td.p::after,.tbl th.p::after{content:'';position:absolute;top:0;right:0;bottom:0;width:1px;background:var(--border);opacity:0}
     .tm.out img{opacity:.4}
-    .pl{display:flex;align-items:center;gap:12px;font-size:14px;font-weight:600;color:var(--text)}
-    .pl .ph{width:36px;height:36px;border-radius:50%;object-fit:cover;background:var(--raised);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:var(--text2);flex-shrink:0}
-    .tm{display:inline-flex;align-items:center;gap:8px;color:var(--text)}.tm img{width:20px;height:20px;object-fit:contain}
-    .top{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+    .pl{display:flex;align-items:center;gap:10px;font-size:13.5px;font-weight:600;color:var(--text);letter-spacing:-.01em}
+    .pl .ph{width:30px;height:30px;border-radius:50%;object-fit:cover;background:var(--raised);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--text2);flex-shrink:0}
+    .tm{display:inline-flex;align-items:center;gap:8px;color:var(--text)}.tm img{width:18px;height:18px;object-fit:contain}
     .back{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--green);text-decoration:none;margin-bottom:20px}
     .hero{display:flex;gap:24px;align-items:center;flex-wrap:wrap}
     .hero .ph{width:120px;height:120px;border-radius:50%;object-fit:cover;background:var(--raised);display:flex;align-items:center;justify-content:center;font-size:32px;font-weight:700;color:var(--text2)}
@@ -83,7 +94,8 @@
     .video{position:relative;padding-top:56.25%;border-radius:12px;overflow:hidden;background:#000}.video iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
     .err{text-align:center;padding:96px 24px}.err h2{font-size:18px;font-weight:700}
     footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
-    @media(max-width:640px){.wrap{padding:16px 16px 48px}.hdr{padding:12px 16px}.hdr .contact .who{display:none}.logos img{height:22px}h1{font-size:24px}.hero{gap:16px}.hero .ph{width:88px;height:88px;font-size:24px}.hero .btn{width:100%;justify-content:center}.grid{gap:8px;margin-top:16px}.card{padding:12px}}
+    @media(max-width:640px){.wrap{padding:20px 16px 48px}.hdr{padding:12px 16px}.hdr .contact .who{display:none}.logos img{height:22px}h1{font-size:22px}.top{gap:14px;margin-bottom:16px}.ttl{flex:1 0 100%}.ctl{width:100%;justify-content:space-between}.live{margin-top:8px}.hero{gap:16px}.hero .ph{width:88px;height:88px;font-size:24px}.hero .btn{width:100%;justify-content:center}.grid{gap:8px}.card{padding:12px 14px;gap:12px}.av .ph{width:46px;height:46px}.card .tl{width:26px;height:26px}
+      .tbl th,.tbl td{padding:9px 10px;font-size:12.5px}.tbl th.p,.tbl td.p{width:auto;min-width:0;padding-right:12px}.tbl th.w,.tbl td.w{width:auto;min-width:0}.pl{gap:8px;font-size:13px}.pl .ph{width:28px;height:28px}.tbl td.p::after,.tbl th.p::after{opacity:1}}
   </style>
 </head>
 <body>
@@ -121,8 +133,11 @@ function card(a) {
   else if (S.depth && a.depthRank) chips.push(`<span class="chip">${esc(roleText(a))}</span>`);
   if (S.offers && (a.offers || []).length) { const c = a.offers.find(o => o.committed); chips.push(c ? `<span class="chip g">Committed · ${esc(c.school)}</span>` : `<span class="chip">${a.offers.length} offer${a.offers.length === 1 ? '' : 's'}</span>`); }
   if (S.film && a.filmUrl) chips.push(`<span class="chip">Film</span>`);
-  if (a.portal) chips.push(a.portal === 'committed' ? `<span class="chip g">Transfer from ${esc(a.portalFrom)}</span>` : `<span class="chip">Transfer portal</span>`);
-  return `<a class="card" href="#p=${esc(slug(a.name))}"><div class="av">${photo(a)}${a.teamLogo ? `<img class="tl" src="${esc(a.teamLogo)}" alt="" />` : ''}</div><div style="min-width:0"><div class="nm">${esc(a.name)}</div><div class="meta">${esc([a.position, a.team].filter(Boolean).join(' · '))}</div>${eligText(a) ? `<div class="meta">${esc(eligText(a))} eligibility left</div>` : a.year ? `<div class="meta">${esc(a.year)}</div>` : ''}${chips.length ? `<div class="chips">${chips.join('')}</div>` : ''}</div></a>`;
+  if (a.portal) chips.push(a.portal === 'committed' ? `<span class="chip g">From ${esc(a.portalFrom)}</span>` : `<span class="chip g">In portal</span>`);
+  if (eligText(a)) chips.unshift(`<span class="chip">${esc(eligText(a))} left</span>`);
+  else if (a.year) chips.unshift(`<span class="chip">${esc(a.level === 'High School' ? 'Class of ' + a.year : a.year)}</span>`);
+  if (S.measurables && (a.height || a.weight)) chips.push(`<span class="chip">${esc([ht(a.height), a.weight].filter(Boolean).join(' · '))}</span>`);
+  return `<a class="card" href="#p=${esc(slug(a.name))}"><div class="av">${photo(a)}</div><div class="bd"><div class="nm">${esc(a.name)}</div><div class="meta">${esc([a.position, a.team, S.hometown ? a.hometown : ''].filter(Boolean).join(' · '))}</div>${chips.length ? `<div class="chips">${chips.join('')}</div>` : ''}</div>${a.teamLogo ? `<img class="tl${a.portal === 'in portal' ? ' out' : ''}" src="${esc(a.teamLogo)}" alt="" />` : ''}</a>`;
 }
 
 // Columns follow what was shared; every header sorts.
@@ -131,15 +146,15 @@ function columns(rows) {
   const has = (f) => rows.some(f);
   const yearKey = (a) => (a.level === 'High School' ? 100 + (parseInt(String(a.year).replace(/\D/g, ''), 10) || 0) : YEAR_RANK[a.year] || 50);
   return [
-    { k: 'name', l: 'Player', v: a => a.name.toLowerCase(), h: a => `<div class="pl">${photo(a)}${esc(a.name)}</div>`, left: 1, p: 1 },
-    { k: 'pos', l: 'Pos', v: a => posKey(a.position), h: a => esc(a.position), left: 1 },
-    { k: 'team', l: 'School / team', v: a => (a.team || '').toLowerCase(), h: a => `<span class="tm${a.portal === 'in portal' ? ' out' : ''}">${a.teamLogo ? `<img src="${esc(a.teamLogo)}" alt="" />` : ''}${esc(a.team)}</span>${a.portal === 'committed' ? ` <span class="chip g" style="margin-left:6px">From ${esc(a.portalFrom)}</span>` : a.portal ? ` <span class="chip" style="margin-left:6px">In portal</span>` : ''}`, left: 1 },
+    { k: 'name', l: 'Player', v: a => a.name.toLowerCase(), h: a => `<div class="pl">${photo(a)}${esc(a.name)}</div>`, left: 1, p: 1, c: 'p' },
+    { k: 'pos', l: 'Pos', v: a => posKey(a.position), h: a => esc(a.position), left: 1, c: 'n' },
+    { k: 'team', l: 'School / team', v: a => (a.team || '').toLowerCase(), h: a => `<span class="tm${a.portal === 'in portal' ? ' out' : ''}">${a.teamLogo ? `<img src="${esc(a.teamLogo)}" alt="" />` : ''}${esc(a.team)}</span>${a.portal === 'committed' ? ` <span class="chip g" style="margin-left:8px">From ${esc(a.portalFrom)}</span>` : a.portal ? ` <span class="chip g" style="margin-left:8px">In portal</span>` : ''}`, left: 1, c: 'w' },
     new Set(rows.map(a => a.level)).size > 1 && { k: 'level', l: 'Level', v: a => ({ NFL: 0, College: 1, 'High School': 2 })[a.level] ?? 9, h: a => esc(a.level === 'High School' ? 'HS' : a.level), left: 1 },
     S.measurables && has(a => a.elig != null) && { k: 'elig', l: 'Elig. left', v: a => (a.elig == null ? 9 : a.elig), h: a => esc(eligText(a)), left: 1 },
     S.measurables && has(a => a.year) && { k: 'year', l: 'Class', v: yearKey, h: a => esc(a.year), left: 1 },
-    S.measurables && has(a => a.height) && { k: 'ht', l: 'Ht', v: a => inches(a.height), h: a => esc(ht(a.height)) },
-    S.measurables && has(a => a.weight) && { k: 'wt', l: 'Wt', v: a => parseInt(a.weight, 10) || 0, h: a => esc(a.weight) },
-    S.hometown && has(a => a.hometown) && { k: 'home', l: 'Hometown', v: a => (a.hometown || '').toLowerCase(), h: a => esc(a.hometown), left: 1 },
+    S.measurables && has(a => a.height) && { k: 'ht', l: 'Ht', v: a => inches(a.height), h: a => esc(ht(a.height)), c: 'n' },
+    S.measurables && has(a => a.weight) && { k: 'wt', l: 'Wt', v: a => parseInt(a.weight, 10) || 0, h: a => esc(a.weight), c: 'n' },
+    S.hometown && has(a => a.hometown) && { k: 'home', l: 'Hometown', v: a => (a.hometown || '').toLowerCase(), h: a => esc(a.hometown), left: 1, c: 'w' },
     S.depth && has(a => a.depthRank) && { k: 'role', l: 'Role', v: a => a.depthRank || 99, h: a => esc(roleText(a)), left: 1 },
     S.offers && has(a => (a.offers || []).length) && { k: 'offers', l: 'Offers', v: a => -(a.offers || []).length, h: a => { const c = (a.offers || []).find(o => o.committed); return c ? `<span class="tm" title="Committed to ${esc(c.school)}">${c.logo ? `<img src="${esc(c.logo)}" alt="${esc(c.school)}" />` : esc(c.school)}</span>` : esc((a.offers || []).length || ''); } },
     S.film && has(a => a.filmUrl) && { k: 'film', l: 'Film', v: a => (a.filmUrl ? 0 : 1), h: a => (a.filmUrl ? `<a href="${esc(a.filmUrl)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" style="color:var(--green);font-weight:700;text-decoration:none">▶ Watch</a>` : '') },
@@ -151,17 +166,17 @@ function table(rows) {
   const cols = columns(rows);
   const c = cols.find(x => x.k === sortKey);
   const sorted = c ? [...rows].sort((x, y) => { const a = c.v(x), b = c.v(y); return (a < b ? -1 : a > b ? 1 : 0) * sortDir; }) : rows;
-  return `<div class="tbl"><table><thead><tr>${cols.map(x => `<th class="${x.left ? 'l' : ''}${x.p ? ' p' : ''}${x.k === sortKey ? ' on' : ''}" data-k="${x.k}">${esc(x.l)}${x.k === sortKey ? (sortDir > 0 ? ' ↑' : ' ↓') : ''}</th>`).join('')}</tr></thead>
-    <tbody>${sorted.map(a => `<tr data-p="${esc(slug(a.name))}">${cols.map(x => `<td class="${x.left ? 'l' : ''}${x.p ? ' p' : ''}">${x.h(a)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  return `<div class="tbl"><table><thead><tr>${cols.map(x => `<th class="${x.left ? 'l' : ''}${x.p ? ' p' : ''}${x.c ? ' ' + x.c : ''}${x.k === sortKey ? ' on' : ''}" data-k="${x.k}">${esc(x.l)}${x.k === sortKey ? (sortDir > 0 ? ' ↑' : ' ↓') : ''}</th>`).join('')}</tr></thead>
+    <tbody>${sorted.map(a => `<tr data-p="${esc(slug(a.name))}">${cols.map(x => `<td class="${x.left ? 'l' : ''}${x.p ? ' p' : ''}${x.c ? ' ' + x.c : ''}">${x.h(a)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 
 function list() {
   const levels = ['NFL', 'College', 'High School'].filter(l => data.athletes.some(a => a.level === l));
   const shown = data.athletes.filter(a => level === 'All' || a.level === level);
   return `${header()}<div class="wrap">
-    <div class="top"><h1>${esc(data.title)}</h1><div class="seg"><button data-v="table" class="${view === 'table' ? 'on' : ''}">Table</button><button data-v="cards" class="${view === 'cards' ? 'on' : ''}">Cards</button></div><a class="dl" href="/api/share?id=${esc(encodeURIComponent(new URLSearchParams(location.search).get('id') || ''))}&format=pdf" download>Download PDF</a></div></div>
-    ${data.note ? `<div class="note">${esc(data.note)}</div>` : ''}
-    ${data.live ? `<div style="font-size:12px;color:var(--text3);margin-top:8px"><span style="display:inline-block;width:7px;height:7px;border-radius:99px;background:var(--green);margin-right:6px;vertical-align:1px"></span>Live · updated ${esc(new Date(data.updatedAt || data.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</div>` : ''}
+    <div class="top"><div class="ttl"><h1>${esc(data.title)}</h1>${data.live ? `<div class="live"><i></i>Live · updated ${esc(new Date(data.updatedAt || data.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</div>` : `<div class="live" style="color:var(--text3)">${shown.length} player${shown.length === 1 ? '' : 's'}</div>`}</div>
+      <div class="ctl"><div class="seg"><button data-v="table" class="${view === 'table' ? 'on' : ''}">Table</button><button data-v="cards" class="${view === 'cards' ? 'on' : ''}">Cards</button></div><a class="dl" href="/api/share?id=${esc(encodeURIComponent(new URLSearchParams(location.search).get('id') || ''))}&format=pdf" download><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M2.5 13.5h11"/></svg>PDF</a></div></div>
+    ${data.note ? `<div class="note" style="margin:0 0 20px">${esc(data.note)}</div>` : ''}
     ${levels.length > 1 ? `<div class="bar"><div class="tabs">${['All', ...levels].map(l => `<button class="tab${l === level ? ' on' : ''}" data-l="${esc(l)}">${esc(l)}</button>`).join('')}</div></div>` : ''}
     ${view === 'table' ? table(shown) : `<div class="grid">${shown.map(card).join('')}</div>`}
     ${foot()}
