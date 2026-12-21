@@ -13033,14 +13033,14 @@ function SportsSharePage({ athletes, isMobile, staff, user }) {
   // marked out → 0; a high schooler on the season roster is a first-year → 5.
   const CLASS_IDX = { Freshman: 1, Sophomore: 2, Junior: 3, Senior: 4 };
   const eligOf = (a) => {
-    // Four seasons of play; a returning senior is on an extra year → 1.
-    if (a.level === 'High School') return seasonMode ? 4 : null;
+    // Five seasons each (2026 rule), counted from next season on; a returning senior shows at least 1.
+    if (a.level === 'High School') return seasonMode ? 5 : null;
     if (a.level !== 'College') return null;
     const mark = nextOf(a);
     if (mark === 'out') return 0;
     const cls = CLASS_IDX[classYear(a)] || 0;
     const fy = parseInt(a.firstYear, 10) || (cls ? season - cls : 0);
-    return fy ? Math.max(mark === 'returning' ? 1 : 0, Math.min(4, 4 - (season - fy))) : null;
+    return fy ? Math.max(mark === 'returning' ? 1 : 0, Math.min(5, 5 - (season - fy))) : null;
   };
   const eligText = (a) => { const n = eligOf(a); return n == null ? '' : `${n} yr${n === 1 ? '' : 's'} left`; };
   const POS_ORDER = ['QB', 'RB', 'WR', 'TE', 'OL', 'DL', 'LB', 'DB', 'ST'];
