@@ -1446,6 +1446,26 @@ module.exports = async function handler(req, res) {
             });
             return sendPdf(await buildClientPdf(p, logos), fname, res);
           }
+          // Player links download as the same roster table the builder makes
+          // (live links render today's roster; the page carries the fields).
+          if (data.type === 'players-share') {
+            const on = data.sections || {};
+            const rows = people.map(a => ({
+              name: a.name, photoUrl: a.photoUrl || '', level: a.level || '', position: a.position || '',
+              class: a.elig != null ? `${a.elig} yr${a.elig === 1 ? '' : 's'}` : String(a.year || ''),
+              team: a.team || '', teamLogo: a.teamLogo || '', agent: '',
+              reach: num(a.igFollowers) + num(a.twitterFollowers) + num(a.tiktokFollowers),
+            }));
+            const hasNfl = people.some(a => a.level === 'NFL'), hasAm = people.some(a => a.level !== 'NFL');
+            const pdf = await buildRosterTablePdf({
+              title: data.title || 'Milk & Honey Sports Roster', subtitle: '',
+              teamLabel: hasNfl && hasAm ? 'Team / School' : hasNfl ? 'Team' : 'School',
+              classLabel: people.some(a => a.elig != null) ? 'Elig. left' : 'Class',
+              include: { position: true, class: !!on.measurables && rows.some(r => r.class), team: true, level: new Set(people.map(a => a.level)).size > 1, agent: false, reach: !!on.socials && rows.some(r => r.reach) },
+              rows,
+            });
+            return sendPdf(pdf, String(data.title || 'roster').replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '') + '.pdf', res);
+          }
           return await sendRosterPdf(data, res);
         }
         catch (err) { console.error('Roster PDF error:', err); return res.status(500).send('Failed to generate PDF: ' + err.message); }
