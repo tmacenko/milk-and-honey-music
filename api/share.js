@@ -670,16 +670,24 @@ async function buildRosterTablePdf(data) {
   const fmt = (n) => { n = Number(n) || 0; const a = Math.abs(n);
     return a >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M'
       : a >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'K' : String(Math.round(n)); };
-  const cols = [
-    { key: 'name', label: 'PLAYER', w: 0.25 },
-    ...(on('position') ? [{ key: 'position', label: 'POS', w: 0.07 }] : []),
-    ...(on('class') ? [{ key: 'class', label: String(data.classLabel || 'CLASS').toUpperCase().slice(0, 16), w: 0.10 }] : []),
-    ...(on('team') ? [{ key: 'team', label: String(data.teamLabel || 'Team / School').toUpperCase(), w: 0.24 }] : []),
-    ...(on('agent') ? [{ key: 'agent', label: 'AGENT', w: 0.21 }] : []),
-    ...(on('reach') ? [{ key: 'reach', label: 'SOCIAL REACH', w: 0.11 }] : []),
-  ];
-  const wsum = cols.reduce((t, c) => t + c.w, 0);
-  cols.forEach(c => { c.w = c.w / wsum * CW; });
+  // Columns per section: the class column only applies below the NFL —
+  // "Elig. left" for College, "Class" for High School — and the team header
+  // matches the section.
+  const colsFor = (label) => {
+    const classLabel = label === 'High School' ? 'CLASS' : label === 'College' ? 'ELIG. LEFT' : String(data.classLabel || 'CLASS').toUpperCase().slice(0, 16);
+    const teamLabel = label === 'NFL' ? 'TEAM' : label ? 'SCHOOL' : String(data.teamLabel || 'Team / School').toUpperCase();
+    const cols = [
+      { key: 'name', label: 'PLAYER', w: 0.25 },
+      ...(on('position') ? [{ key: 'position', label: 'POS', w: 0.07 }] : []),
+      ...(on('class') && label !== 'NFL' ? [{ key: 'class', label: classLabel, w: 0.10 }] : []),
+      ...(on('team') ? [{ key: 'team', label: teamLabel, w: 0.24 }] : []),
+      ...(on('agent') ? [{ key: 'agent', label: 'AGENT', w: 0.21 }] : []),
+      ...(on('reach') ? [{ key: 'reach', label: 'SOCIAL REACH', w: 0.11 }] : []),
+    ];
+    const wsum = cols.reduce((t, c) => t + c.w, 0);
+    cols.forEach(c => { c.w = c.w / wsum * CW; });
+    return cols;
+  };
   const rowH = 30, headRowH = 24, bandH = 26, topY = M + 46;
   // Mixed levels: one section per level (NFL → College → High School), each
   // starting on its own page under a band that names it; order within a
@@ -705,6 +713,7 @@ async function buildRosterTablePdf(data) {
   pages.forEach(({ label, count, rows: pageRows }, pi) => {
     if (pi > 0) doc.addPage({ size: 'LETTER', layout: 'landscape', margin: 0 });
     const bandY = label ? topY : 0, headY = label ? topY + bandH : topY;
+    const cols = colsFor(label);
     doc.rect(0, 0, W, H).fill(PDF_BG);
     doc.image(MH_LOGO_BUF, M, M - 2, { fit: [54, 24] });
     doc.fillColor(PDF_TEXT).font('Helvetica-Bold').fontSize(14).text(data.title || 'Roster', M + 64, M + 1, { width: CW - 64 - 220, height: 16, ellipsis: true });
