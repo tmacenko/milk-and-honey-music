@@ -120,9 +120,11 @@ const reach = (a) => (a.igFollowers || 0) + (a.twitterFollowers || 0) + (a.tikto
 const isZero = (v) => /^(|-|--|0|0\.0+|0-0|0\.0+%|0%)$/.test(String(v == null ? '' : v).trim());
 let data = null, err = '', level = 'All', sortKey = '', sortDir = 1, q = '', order = 'position';
 const lastName = n => { const w = String(n || '').toLowerCase().split(/\s+/); return `${w[w.length - 1]} ${w.slice(0, -1).join(' ')}`; };
+// NFL free agents sink to the bottom except when sorting by name.
+const fa = a => (a.level === 'NFL' && (!a.team || /free agent/i.test(a.team)) ? 1 : 0);
 const ORDERS = {
-  position: (x, y) => posKey(x.position).localeCompare(posKey(y.position)) || lastName(x.name).localeCompare(lastName(y.name)),
-  school: (x, y) => (x.team || 'zzz').localeCompare(y.team || 'zzz') || lastName(x.name).localeCompare(lastName(y.name)),
+  position: (x, y) => fa(x) - fa(y) || posKey(x.position).localeCompare(posKey(y.position)) || lastName(x.name).localeCompare(lastName(y.name)),
+  school: (x, y) => fa(x) - fa(y) || (x.team || 'zzz').localeCompare(y.team || 'zzz') || lastName(x.name).localeCompare(lastName(y.name)),
   name: (x, y) => lastName(x.name).localeCompare(lastName(y.name)),
 };
 const matches = a => { const t = q.trim().toLowerCase(); return !t || [a.name, a.team, a.position, a.hometown].some(v => String(v || '').toLowerCase().includes(t)); };

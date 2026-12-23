@@ -680,19 +680,31 @@ async function buildRosterTablePdf(data) {
   ];
   const wsum = cols.reduce((t, c) => t + c.w, 0);
   cols.forEach(c => { c.w = c.w / wsum * CW; });
-  const rowH = 30, headRowH = 24, topY = M + 46;
-  const perPage = Math.max(1, Math.floor((H - topY - headRowH - M) / rowH));
+  const rowH = 30, headRowH = 24, bandH = 26, topY = M + 46;
+  // Mixed levels: one section per level (NFL → College → High School), each
+  // starting on its own page under a band that names it; order within a
+  // level is kept as sent. A single level renders as before.
+  const LEVEL_ORDER = ['NFL', 'College', 'High School'];
+  const levels = on('level') ? [...new Set(rows.map(r => r.level || ''))] : [];
+  const sections = levels.length > 1
+    ? [...levels].sort((a, b) => (LEVEL_ORDER.indexOf(a) + 1 || 9) - (LEVEL_ORDER.indexOf(b) + 1 || 9)).map(l => ({ label: l || 'Other', rows: rows.filter(r => (r.level || '') === l) }))
+    : [{ label: '', rows }];
   const pages = [];
-  for (let i = 0; i < rows.length; i += perPage) pages.push(rows.slice(i, i + perPage));
-  if (!pages.length) pages.push([]);
+  for (const sec of sections) {
+    const avail = H - topY - headRowH - M - (sec.label ? bandH : 0);
+    const perPage = Math.max(1, Math.floor(avail / rowH));
+    for (let i = 0; i < sec.rows.length; i += perPage) pages.push({ label: sec.label, count: sec.rows.length, rows: sec.rows.slice(i, i + perPage) });
+  }
+  if (!pages.length) pages.push({ label: '', count: 0, rows: [] });
   const dateStr = new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
   const photoCache = new Map();
   const photoUrls = [...new Set(rows.flatMap(r => [r.photoUrl, r.teamLogo]).filter(Boolean))];
   for (let i = 0; i < photoUrls.length; i += 40) {
     await Promise.all(photoUrls.slice(i, i + 40).map(async u => { photoCache.set(u, await pdfFetchImageBuffer(u)); }));
   }
-  pages.forEach((pageRows, pi) => {
+  pages.forEach(({ label, count, rows: pageRows }, pi) => {
     if (pi > 0) doc.addPage({ size: 'LETTER', layout: 'landscape', margin: 0 });
+    const bandY = label ? topY : 0, headY = label ? topY + bandH : topY;
     doc.rect(0, 0, W, H).fill(PDF_BG);
     doc.image(MH_LOGO_BUF, M, M - 2, { fit: [54, 24] });
     doc.fillColor(PDF_TEXT).font('Helvetica-Bold').fontSize(14).text(data.title || 'Roster', M + 64, M + 1, { width: CW - 64 - 220, height: 16, ellipsis: true });
@@ -700,12 +712,16 @@ async function buildRosterTablePdf(data) {
       .text(`${rows.length} player${rows.length !== 1 ? 's' : ''} · ${dateStr}`, M, M + 4, { width: CW, align: 'right', lineBreak: false });
     if (data.subtitle) doc.fillColor(PDF_TEXT3).font('Helvetica').fontSize(9).text(data.subtitle, M + 64, M + 20, { width: CW - 64 - 220, height: 11, ellipsis: true });
     doc.moveTo(M, topY - 8).lineTo(M + CW, topY - 8).lineWidth(1.5).strokeColor(PDF_GREEN).stroke();
+    if (label) {
+      doc.fillColor(PDF_GREEN).font('Helvetica-Bold').fontSize(10).text(String(label).toUpperCase(), M, bandY + 8, { width: CW - 120, characterSpacing: 1.2, lineBreak: false });
+      doc.fillColor(PDF_TEXT3).font('Helvetica').fontSize(8).text(`${count} player${count !== 1 ? 's' : ''}`, M, bandY + 10, { width: CW, align: 'right', lineBreak: false });
+    }
     let hx = M;
     doc.font('Helvetica-Bold').fontSize(7.5).fillColor(PDF_TEXT3);
-    cols.forEach(c => { doc.text(c.label, hx + 6, topY + 8, { width: c.w - 12, characterSpacing: 0.8, lineBreak: false }); hx += c.w; });
-    doc.moveTo(M, topY + headRowH).lineTo(M + CW, topY + headRowH).lineWidth(0.7).strokeColor(PDF_BORDER).stroke();
+    cols.forEach(c => { doc.text(c.label, hx + 6, headY + 8, { width: c.w - 12, characterSpacing: 0.8, lineBreak: false }); hx += c.w; });
+    doc.moveTo(M, headY + headRowH).lineTo(M + CW, headY + headRowH).lineWidth(0.7).strokeColor(PDF_BORDER).stroke();
     pageRows.forEach((r, ri) => {
-      const y = topY + headRowH + ri * rowH;
+      const y = headY + headRowH + ri * rowH;
       if (ri % 2 === 1) doc.rect(M, y, CW, rowH).fill(PDF_SURFACE);
       let cx = M;
       cols.forEach(c => {
@@ -730,7 +746,7 @@ async function buildRosterTablePdf(data) {
             doc.circle(avCx, avCy, avR).fillAndStroke('#18181b', PDF_BORDER);
             doc.fillColor(PDF_TEXT2).font('Helvetica-Bold').fontSize(6.5).text(pdfInitials(r.name), avCx - avR, avCy - 3, { width: avR * 2, align: 'center', lineBreak: false });
           }
-          const showLevel = on('level') && r.level;
+          const showLevel = on('level') && r.level && !label; // the section band already names the level
           const nx = cx + pad + avR * 2 + 7, nw = c.w - pad * 2 - avR * 2 - 7;
           doc.fillColor(PDF_TEXT).font('Helvetica-Bold').fontSize(9.5).text(r.name || '', nx, y + (showLevel ? 5 : 10), { width: nw, height: 12, ellipsis: true });
           if (showLevel) doc.fillColor(PDF_TEXT3).font('Helvetica').fontSize(7.5).text(String(r.level), nx, y + 17, { width: nw, lineBreak: false });

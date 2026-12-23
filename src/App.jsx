@@ -13142,14 +13142,17 @@ function SportsSharePage({ athletes, isMobile, staff, user }) {
   const dropLineBefore = dragFrom < 0 || dropAt === dragFrom ? -1 : (dropAt >= dragFrom ? dropAt + 1 : dropAt);
   // One-time reorder of the list (it's also the link's default order).
   const sortBy = (k) => {
+    // NFL free agents sink to the bottom of every sort except name (within
+    // the NFL block when sorting by level).
+    const fa = (a) => (a.level === 'NFL' && (a.status === 'Free Agent' || !String(a.nflTeam || '').trim() || /free agent/i.test(a.nflTeam || '')) ? 1 : 0);
     const key = (a) => {
       switch (k) {
         case 'name': return a.name.toLowerCase();
-        case 'position': { const i = POS_ORDER.indexOf(contractPosGroup(a.position)); return `${i < 0 ? 9 : i}|${a.position || ''}`; }
-        case 'team': return teamOf(a).toLowerCase();
-        case 'level': return LEAGUE_RANK[a.level] ?? 9;
-        case 'year': return a.level === 'High School' ? 10000 + (parseInt(a.classOf, 10) || 0) : a.level === 'College' ? (eligOf(a) ?? 9) : 0;
-        case 'reach': return -athleteReach(a);
+        case 'position': { const i = POS_ORDER.indexOf(contractPosGroup(a.position)); return `${fa(a)}|${i < 0 ? 9 : i}|${a.position || ''}`; }
+        case 'team': return `${fa(a)}|${teamOf(a).toLowerCase()}`;
+        case 'level': return `${LEAGUE_RANK[a.level] ?? 9}|${fa(a)}`;
+        case 'year': return `${fa(a)}|${a.level === 'High School' ? 10000 + (parseInt(a.classOf, 10) || 0) : a.level === 'College' ? (eligOf(a) ?? 9) : 0}`;
+        case 'reach': return fa(a) * 1e12 - athleteReach(a);
         default: return 0;
       }
     };
