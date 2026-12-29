@@ -7321,11 +7321,11 @@ const nextCollegeSeason = (d = new Date()) => d.getFullYear() + (d.getMonth() >=
 // synced from CFBD every 3 hours), fetched once per session and shared by the
 // share builder, Prospect Search and team pages. The weekly prospects build
 // carries its own copy (data.portal) for Team Fit; this one is fresher.
-const PORTAL = { season: 0, rows: null, promise: null };
+const PORTAL = { season: 0, rows: null, promise: null, synced: '' };
 function loadPortal(season) {
   if (PORTAL.season === season && (PORTAL.rows || PORTAL.promise)) return PORTAL.rows ? Promise.resolve(PORTAL.rows) : PORTAL.promise;
   PORTAL.season = season; PORTAL.rows = null;
-  PORTAL.promise = fetch(`/api/portal?season=${season}`).then(r => (r.ok ? r.json() : null)).then(d => { PORTAL.rows = (d && d.rows) || []; return PORTAL.rows; }).catch(() => { PORTAL.rows = []; return PORTAL.rows; });
+  PORTAL.promise = fetch(`/api/portal?season=${season}`).then(r => (r.ok ? r.json() : null)).then(d => { PORTAL.rows = (d && d.rows) || []; PORTAL.synced = (d && d.synced) || ''; return PORTAL.rows; }).catch(() => { PORTAL.rows = []; return PORTAL.rows; });
   return PORTAL.promise;
 }
 function usePortal(season) {
@@ -7864,6 +7864,11 @@ function loadProspectData(canBuild, onBuilding) {
       build(2).finally(() => { PROSPECTS.building = false; });
     }
     if (!meta.url) throw new Error(meta.missing ? 'The player database hasn’t been built yet — an admin opening this page starts it.' : (meta.error || 'Unavailable'));
+    // Next cycle's portal entries come from the portal feed (synced every 3
+    // hours), not this file's Sunday/Thursday copy, so Team Fit and team
+    // pages move with the portal the same day.
+    const nextSeason = nextCollegeSeason();
+    const freshP = loadPortal(nextSeason).catch(() => null);
     const res = await fetch(meta.url);
     if (!res.ok || !res.body) throw new Error('Couldn’t download the player database.');
     const raw = JSON.parse(await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).text());
@@ -7908,9 +7913,14 @@ function loadProspectData(canBuild, onBuilding) {
       teamInfo[name] = o;
     });
     const scoreBuckets = pxScoreAll(players, S, teamInfo);
-    const portal = (raw.portal || []).map(e => ({ name: `${e[0]} ${e[1]}`.trim(), pos: e[2], grp: pxGroupOf(e[2]), origin: e[3], dest: e[4], date: e[5], stars: e[6], elig: e[7], cycle: e[8] }));
+    let portal = (raw.portal || []).map(e => ({ name: `${e[0]} ${e[1]}`.trim(), pos: e[2], grp: pxGroupOf(e[2]), origin: e[3], dest: e[4], date: e[5], stars: e[6], elig: e[7], cycle: e[8] }));
+    const fresh = await freshP;
+    if (fresh && fresh.length && nextSeason === raw.season + 1) {
+      portal = portal.filter(e => e.cycle !== nextSeason).concat(fresh.filter(r => r.status !== 'withdrawn').map(r => ({
+        name: r.name, pos: r.position, grp: pxGroupOf(r.position), origin: r.origin, dest: r.destination, date: r.transferDate, stars: parseInt(r.stars, 10) || 0, elig: r.eligibility, cycle: nextSeason })));
+    }
     PROSPECTS.data = {
-      teamInfo, portal, scoreBuckets,
+      teamInfo, portal, scoreBuckets, portalTs: PORTAL.synced || '',
       ts: raw.ts, depthTs: raw.depthTs || 0, pathways: raw.pathways || null, season: raw.season, hsClass: raw.hsClass || 0, careerSeasons: raw.careerSeasons || [], S, players,
       confs: [...confs].sort(), states: [...states].sort(), cityIndex,
       cities: Object.values(cityIndex).map(c => c.label).sort(),
@@ -8832,10 +8842,15 @@ function pxFitRank(data, p, prefs, notes) {
   // The current school is one of the options: staying where they start and
   // produce is often the best fit (e.g. a starting Georgia corner).
   const curRole = !p.isHs && p.team ? pxCurrentRole(p) : '';
+  // In the portal himself: the old school stays "Current" but earns no
+  // continuity edge, and the school he's committed to is labeled — where he
+  // isn't counted as his own competition.
+  const me = (curRole && (data.portal || []).find(e => e.cycle === data.season + 1 && e.origin === p.team && pk(e.name) === pk(p.name))) || null;
   const allRows = pxTeamNeeds(data, grp, h, fg).filter(t => t.name === p.team || (prefs.tiers || []).includes(t.tier)).map(t => {
     const ti = info[t.name] || {};
     const f = {};
     const isCur = !!curRole && t.name === p.team;
+    const pIn = Math.max(0, t.portalIn - (me && me.dest === t.name ? 1 : 0));
     // Playing time
     // Two+ years out, most of today's production is gone everywhere — judge
     // the opening by who'll still be in the room (today's younger players and
@@ -8847,7 +8862,7 @@ function pxFitRank(data, p, prefs, notes) {
       // no longer count against a room.
       // Portal transfers who've committed to the school are competition now,
       // not next year: each one takes a share of the opening.
-      : Math.max(0, Math.min(100, t.share * 100 * 1.2 + t.portalOut * 8 - t.portalIn * (100 / (S0 * 2))));
+      : Math.max(0, Math.min(100, t.share * 100 * 1.2 + t.portalOut * 8 - pIn * (100 / (S0 * 2))));
     let slot = 0;
     if (P) {
       // Ahead of them: returners who out-produce them, plus returning
@@ -8857,7 +8872,7 @@ function pxFitRank(data, p, prefs, notes) {
       const st = slot <= S0 ? 100 : slot === S0 + 1 ? 70 : slot === S0 + 2 ? 45 : 20;
       // Backtest: production leaving the room predicted playing time better
       // than the projected slot, so it carries more of the weight.
-      f.opp = [0.4 * st + 0.6 * needScore, `${slot <= S0 ? 'Projected starter' : `Projected ${fg}${slot}`} · ${Math.round(t.share * 100)}% of ${fg} production ${gone}${t.portalIn ? ` · ${t.portalIn} transfer${t.portalIn === 1 ? '' : 's'} in` : ''}`];
+      f.opp = [0.4 * st + 0.6 * needScore, `${slot <= S0 ? 'Projected starter' : `Projected ${fg}${slot}`} · ${Math.round(t.share * 100)}% of ${fg} production ${gone}${pIn ? ` · ${pIn} transfer${pIn === 1 ? '' : 's'} in` : ''}`];
     } else if (hasDepth && h === 1) {
       // No production to compare (recruits, linemen): how many of the
       // position's starting spots open up — current starters who aren't
@@ -8868,13 +8883,13 @@ function pxFitRank(data, p, prefs, notes) {
     } else {
       f.opp = [needScore, h > 1
         ? `${t.staying} ${fg}${t.staying === 1 ? '' : 's'} still there in ${data.season + h}${t.commits ? ` + ${t.commits} commit${t.commits === 1 ? '' : 's'}` : ''}`
-        : `${Math.round(t.share * 100)}% of ${fg} production ${gone}${t.commits ? ` · ${t.commits} commit${t.commits === 1 ? '' : 's'}` : ''}${t.portalIn ? ` · ${t.portalIn} transfer${t.portalIn === 1 ? '' : 's'} in` : ''}`];
+        : `${Math.round(t.share * 100)}% of ${fg} production ${gone}${t.commits ? ` · ${t.commits} commit${t.commits === 1 ? '' : 's'}` : ''}${pIn ? ` · ${pIn} transfer${pIn === 1 ? '' : 's'} in` : ''}`];
     }
     // Pathway: how that school's freshmen (for recruits) or incoming
     // transfers (for college players) at the position actually got on the
     // field in recent seasons.
     // Staying: playing time is the role they already have.
-    if (isCur) f.opp = [curRole === 'starter' ? 95 : curRole === 'rotation' ? 65 : 35, `Current school · ${pxRoleName[curRole]}${p.depth && p.depth[1] !== 'RES' ? ` (${p.depth[1]} ${p.depth[0]})` : ''}`];
+    if (isCur) f.opp = [curRole === 'starter' ? 95 : curRole === 'rotation' ? 65 : 35, me ? `Current school · In portal${me.dest ? ` (committed to ${me.dest})` : ''}` : `Current school · ${pxRoleName[curRole]}${p.depth && p.depth[1] !== 'RES' ? ` (${p.depth[1]} ${p.depth[0]})` : ''}`];
     // The playing-time score IS the tested outlook — the chance players like
     // him play here (transfers: year 1, pxTransferOdds; recruits: by year 2,
     // pxFreshmanOdds). The school's own record is part of it, judged against
@@ -8896,7 +8911,7 @@ function pxFitRank(data, p, prefs, notes) {
     const reachAt = 15;
     // Recruits with an offer list: anything clearly above their best offer is a reach.
     const aboveOffers = p.isHs && offerPcts.length >= 3 && !offered.has(t.name) && T > offerPcts[0] + 5;
-    const label = isCur ? 'Current' : aboveOffers || diff > reachAt ? 'Reach' : diff < -12 ? 'Safe' : 'Match';
+    const label = isCur ? 'Current' : me && me.dest === t.name ? 'Committed' : aboveOffers || diff > reachAt ? 'Reach' : diff < -12 ? 'Safe' : 'Match';
     // Backtest: productive transfers who moved well above their earned level
     // produced far less often (39% vs 50–57%), so the reach discount starts
     // sooner and falls faster than it used to.
@@ -8951,7 +8966,7 @@ function pxFitRank(data, p, prefs, notes) {
     // Staying where they start carries none of a move's risk (even top-fit
     // transfers became regulars only ~63% of the time in the backtest), so
     // the current school gets a continuity edge when they're starting.
-    const stay = isCur ? (curRole === 'starter' ? 1.1 : curRole === 'rotation' ? 1 : 0.95) : 1;
+    const stay = isCur && !me ? (curRole === 'starter' ? 1.1 : curRole === 'rotation' ? 1 : 0.95) : 1;
     const fitRaw = den ? (num / den) * gate * realism * (isOffer ? 1.1 : 1) * stay : 0;
     // Factors that are only a placeholder for this team (no data behind them).
     const thin = PX_FIT_FACTORS.filter(([fk]) => f[fk] && ((prefs.w || {})[fk] || 0) > 0 && (!f[fk][1] || f[fk][1] === 'Location unknown')).map(([, l]) => l);
@@ -8996,7 +9011,7 @@ function PxFitFactors({ t, w }) {
 // The fit a team page was opened from (Team Fit row click) — the page shows
 // the same numbers for that player.
 const PX_FIT_CTX = { cur: null };
-const PX_FIT_LABEL_COLOR = { Reach: G.yellow, Match: G.green, Safe: G.textSecondary, Current: G.green };
+const PX_FIT_LABEL_COLOR = { Reach: G.yellow, Match: G.green, Safe: G.textSecondary, Current: G.green, Committed: G.green };
 // Plain-language band for a fit score — the number is a guide, not a
 // measurement, so the band is what to read.
 // Bands describe fit, not the odds of getting there (Reach / Match / Safe
@@ -9333,7 +9348,7 @@ function TeamFit({ p, data, onOpenTeam, user, wide, side }) {
           ))}
         </div>
       )}
-      <div style={{ fontSize: 11.5, color: G.textTertiary, marginTop: 12, lineHeight: 1.5 }}>{res && res.early ? 'Early season: projections that lean on this year’s production firm up after about six games. ' : ''}Fit = the factors above, weighted by {first}’s priorities (Some ×1, Important ×3, Top ×6 — and a team that scores poorly on a Top priority is pulled down overall). Read the band, not the exact number: Strong fit 70+, Good fit 55–69, Fair fit 40–54, Poor fit below 40. “Projected starter” compares their production percentile with the players who return at that school; “leaving” = listed seniors/5th-years (redshirt and COVID years aren’t in the data) plus next-cycle portal entries. Academics are a generic tier.</div>
+      <div style={{ fontSize: 11.5, color: G.textTertiary, marginTop: 12, lineHeight: 1.5 }}>{res && res.early ? 'Early season: projections that lean on this year’s production firm up after about six games. ' : ''}Fit = the factors above, weighted by {first}’s priorities (Some ×1, Important ×3, Top ×6 — and a team that scores poorly on a Top priority is pulled down overall). Read the band, not the exact number: Strong fit 70+, Good fit 55–69, Fair fit 40–54, Poor fit below 40. {data.portalTs ? `Portal entries as of ${new Date(data.portalTs).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} (synced every 3 hours)` : 'Portal entries'}{data.ts ? `; rosters and production rebuilt ${new Date(data.ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}.` : '.'} “Projected starter” compares their production percentile with the players who return at that school; “leaving” = listed seniors/5th-years (redshirt and COVID years aren’t in the data) plus next-cycle portal entries. Academics are a generic tier.</div>
   </>);
   if (wide) {
     return (
@@ -9391,6 +9406,7 @@ function TeamPage({ team, isMobile, user, athletes, staff }) {
   const { data } = V;
   const [q, setQ] = useState('');
   const [only, setOnly] = useState('');
+  const [nextYear, setNextYear] = useState(false); // hide who's leaving, show who's coming
   const [sorts, setSorts] = useState({});
   // Opened from a Team Fit row: show that player's fit here (once — the
   // Teams list or a later visit opens the plain page).
@@ -9400,7 +9416,7 @@ function TeamPage({ team, isMobile, user, athletes, staff }) {
   useEffect(() => {
     if (lastTeam.current === team) return;
     lastTeam.current = team;
-    setQ(''); setOnly(''); setSorts({}); setFitCtx(takeFit());
+    setQ(''); setOnly(''); setNextYear(false); setSorts({}); setFitCtx(takeFit());
   }, [team]); // eslint-disable-line react-hooks/exhaustive-deps
   const pk = (x) => String(x || '').toLowerCase().replace(/[^a-z]/g, '');
   const roster = useMemo(() => (data ? data.players.filter(x => !x.isHs && x.team === team) : []), [data, team]);
@@ -9423,6 +9439,8 @@ function TeamPage({ team, isMobile, user, athletes, staff }) {
   const portalIn = (data.portal || []).filter(e => e.dest === team && e.cycle === data.season);
   const portalOutNow = (data.portal || []).filter(e => e.origin === team && e.cycle === data.season);
   const portalOutNext = (data.portal || []).filter(e => e.origin === team && e.cycle === data.season + 1);
+  const portalInNext = (data.portal || []).filter(e => e.dest === team && e.cycle === data.season + 1);
+  const asOf = data.portalTs ? new Date(data.portalTs).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
   const inByName = {}; portalIn.forEach(e => { inByName[pk(e.name)] = e; });
   const nextOutByName = {}; portalOutNext.forEach(e => { nextOutByName[pk(e.name)] = e; });
   const allGroups = PX_POS_GROUPS.map(([g]) => g).filter(g => roster.some(x => x.grp === g) || commits.some(x => x.grp === g));
@@ -9431,7 +9449,8 @@ function TeamPage({ team, isMobile, user, athletes, staff }) {
   const nextOf = (x) => (nextOutByName[pk(x.name)] ? 2 : pxLeaving(x) ? 1 : 0);
   const statusOf = (x) => {
     const out = [];
-    if (nextOutByName[pk(x.name)]) out.push(['In portal', G.red]);
+    const no = nextOutByName[pk(x.name)];
+    if (no) out.push([`In portal${no.dest ? ` → ${no.dest}` : ''}`, G.red]);
     else if (pxLeaving(x)) out.push(['Likely leaving', G.yellow]);
     const tin = inByName[pk(x.name)];
     if (tin) out.push([`Transfer from ${tin.origin}`, G.textSecondary]);
@@ -9452,7 +9471,7 @@ function TeamPage({ team, isMobile, user, athletes, staff }) {
   const sv = (x, k) => (x.season && x.season[S[k]]) || 0;
   const num = (v) => (v ? Math.round(v * 10) / 10 : '—');
   const td = (right, extra) => ({ padding: "8px 12px", fontSize: 13, color: G.textSecondary, whiteSpace: "nowrap", textAlign: right ? "right" : "left", fontVariantNumeric: "tabular-nums", ...extra });
-  const shownCount = roster.filter(x => (!only || x.grp === only) && (!ql || x.name.toLowerCase().includes(ql))).length;
+  const shownCount = roster.filter(x => (!only || x.grp === only) && (!ql || x.name.toLowerCase().includes(ql)) && (!nextYear || !nextOf(x))).length;
   return (
     <div style={wrap}>
       {crumbs}
@@ -9463,17 +9482,18 @@ function TeamPage({ team, isMobile, user, athletes, staff }) {
           <div style={{ fontSize: 13, color: G.textSecondary, marginTop: 4 }}>{[info.conf, PX_TIER_NAME[info.tier], info.coach ? `HC ${info.coach}${info.record ? ` (${info.record})` : ''}` : ''].filter(Boolean).join(' · ')}</div>
         </div>
       </div>
-      <div style={{ ...card, padding: 16, marginTop: 16, display: "grid", gridTemplateColumns: isMobile ? "repeat(2, 1fr)" : `repeat(${budget ? 6 : 5}, 1fr)`, gap: 16 }}>
+      <div style={{ ...card, padding: 16, marginTop: 16, display: "grid", gridTemplateColumns: isMobile ? "repeat(2, 1fr)" : `repeat(${(budget ? 6 : 5) + (portalOutNext.length || portalInNext.length ? 1 : 0)}, 1fr)`, gap: 16 }}>
         {stat('Est. player budget', budget ? `$${budget[0]}–${budget[1]}M` : '', 'The Athletic’s 2026 estimate of what the school spends on players (revenue share + NIL). A published estimate, not an official figure.', budget ? `#${budgetRank} of ${Object.keys(PX_BUDGETS).length} · The Athletic` : '')}
         {stat('SP+ rank', info.sp ? `#${info.sp}` : '')}
         {stat('Talent rank', info.talentRank ? `#${info.talentRank}` : '')}
         {stat('Returning production', info.retPct ? `${info.retPct}%` : '', 'Share of last season’s offensive production (passing, rushing, receiving — weighted by points added) from players still on the roster')}
         {stat('Roster', `${roster.length} players`)}
         {stat(`${data.hsClass} commits`, commits.length ? `${commits.length}` : '0')}
+        {stat('Portal', portalOutNext.length || portalInNext.length ? `${portalOutNext.length} out · ${portalInNext.length} in` : '', `${data.season}–${String(data.season + 1).slice(2)} cycle — entries synced every 3 hours`, asOf ? `as of ${asOf}` : '')}
       </div>
       {portalOut.length > 0 && (
         <div style={{ ...card, padding: 16, marginTop: 16 }}>
-          <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.1em", color: G.textTertiary }}>Transferring out · {portalOut.length}</div>
+          <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.1em", color: G.textTertiary }}>Transferring out · {portalOut.length}{asOf ? ` · as of ${asOf}` : ''}</div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 6, marginTop: 10 }}>
             {portalOut.map(r => (
               <div key={r.key} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 10px", borderRadius: 8, background: G.surfaceRaised }}>
@@ -9525,6 +9545,8 @@ function TeamPage({ team, isMobile, user, athletes, staff }) {
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", margin: "24px 0 4px" }}>
         {pxPill(!only, 'All positions', () => setOnly(''), '_all')}
         {allGroups.map(g => pxPill(only === g, g, () => setOnly(only === g ? '' : g), g))}
+        <span style={{ width: 1, height: 18, background: G.surfaceBorder, margin: "0 4px" }} />
+        {pxPill(nextYear, `${data.season + 1} room`, () => setNextYear(v => !v), '_next')}
         <div style={{ flex: 1 }} />
         <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search players…" style={{ ...inputBase, width: isMobile ? "100%" : 220, padding: "7px 11px", fontSize: 13 }} />
       </div>
@@ -9532,10 +9554,13 @@ function TeamPage({ team, isMobile, user, athletes, staff }) {
 
       {groups.map(g => {
         const roomAll = roster.filter(x => x.grp === g);
-        const room = roomAll.filter(x => !ql || x.name.toLowerCase().includes(ql));
+        const room = roomAll.filter(x => (!ql || x.name.toLowerCase().includes(ql)) && (!nextYear || !nextOf(x)));
         const inc = commits.filter(x => x.grp === g && (!ql || x.name.toLowerCase().includes(ql)));
-        if (ql && !room.length && !inc.length) return null;
+        const inAll = portalInNext.filter(e => e.grp === g);
+        const inNext = inAll.filter(e => !ql || e.name.toLowerCase().includes(ql));
+        if (ql && !room.length && !inc.length && !inNext.length) return null;
         const leaving = roomAll.filter(x => nextOf(x));
+        const outN = roomAll.filter(x => nextOf(x) === 2).length, srN = leaving.length - outN, cN = commits.filter(x => x.grp === g).length;
         const total = roomAll.reduce((acc, x) => acc + (x.metric || 0), 0);
         const leavingProd = leaving.reduce((acc, x) => acc + (x.metric || 0), 0);
         const skill = ['QB', 'RB', 'WR', 'TE', 'ATH'].includes(g);
@@ -9558,7 +9583,8 @@ function TeamPage({ team, isMobile, user, athletes, staff }) {
             <div style={{ display: "flex", alignItems: "baseline", gap: 12, padding: "16px 16px 8px", flexWrap: "wrap" }}>
               <span style={{ fontSize: 15, fontWeight: 800, color: G.text }}>{g}</span>
               <span style={{ fontSize: 13, color: G.textSecondary }}>
-                {[`${roomAll.length} on roster`, leaving.length ? `${leaving.length} likely leaving${total > 0 ? ` (${Math.round(leavingProd / total * 100)}% of production)` : ''}` : 'none leaving', commits.filter(x => x.grp === g).length ? `${commits.filter(x => x.grp === g).length} commit${commits.filter(x => x.grp === g).length === 1 ? '' : 's'} incoming` : ''].filter(Boolean).join(' · ')}
+                {[`${roomAll.length} on roster`, outN ? `${outN} in portal` : '', srN ? `${srN} likely leaving` : '', leaving.length ? (total > 0 ? `${Math.round(leavingProd / total * 100)}% of production gone` : '') : 'none leaving', cN ? `${cN} commit${cN === 1 ? '' : 's'}` : '', inAll.length ? `${inAll.length} transfer${inAll.length === 1 ? '' : 's'} in` : ''].filter(Boolean).join(' · ')}
+                <b style={{ color: G.text, marginLeft: 8 }}>{roomAll.length - leaving.length + cN + inAll.length} in the {data.season + 1} room</b>
               </span>
               {(() => {
                 const fr = pxPath(data, team, g, 'fr'), tr = pxPath(data, team, g, 'tr');
@@ -9594,7 +9620,7 @@ function TeamPage({ team, isMobile, user, athletes, staff }) {
                     const st = statusOf(x);
                     const zebra = i % 2 ? G.surfaceRaised : "transparent";
                     return (
-                      <tr key={x.id} onClick={() => V.setOpen(x)} style={{ cursor: "pointer", background: zebra }}
+                      <tr key={x.id} onClick={() => V.setOpen(x)} style={{ cursor: "pointer", background: zebra, opacity: nextOf(x) === 2 ? 0.55 : 1 }}
                         onMouseEnter={e => e.currentTarget.style.background = G.surfaceBorder} onMouseLeave={e => e.currentTarget.style.background = zebra}>
                         <td style={td(false, { color: G.text, fontWeight: 700 })}>
                           <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
@@ -9629,6 +9655,20 @@ function TeamPage({ team, isMobile, user, athletes, staff }) {
                       <td style={td(false, { fontSize: 11.5, fontWeight: 700, color: G.green })}>Committed</td>
                     </tr>
                   ))}
+                  {inNext.map(e => { const pl = data.players.find(x => !x.isHs && x.team === e.origin && pk(x.name) === pk(e.name)); return (
+                    <tr key={`in:${e.name}|${e.origin}`} onClick={() => pl && V.setOpen(pl)} style={{ cursor: pl ? "pointer" : "default", background: G.greenSubtle }}>
+                      <td style={td(false, { color: G.text, fontWeight: 700 })}>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Avatar name={e.name} photoUrl={pl ? `https://a.espncdn.com/i/headshots/college-football/players/full/${pl.id}.png` : null} size={24} faceZoom />{e.name}</span>
+                      </td>
+                      <td style={td()}>{pl ? PX_CLASS[Math.min(pl.yr || 0, 5)] || '—' : '—'}</td>
+                      {showDepth && <td style={td()} />}
+                      <td style={td(true)}>{pl ? pxHt(pl.ht) || '—' : '—'}</td>
+                      <td style={td(true)}>{pl ? pl.wt || '—' : '—'}</td>
+                      <td style={td(true, { fontWeight: 700, color: e.stars >= 4 ? G.green : G.textSecondary })}>{e.stars || '—'}</td>
+                      <td colSpan={nCols - 6} style={td(false, { fontSize: 13 })}>{[`From ${e.origin}`, pl && pl.prodPct ? `${pxOrd(pl.prodPct)} percentile there` : '', e.date ? `entered ${new Date(e.date + 'T12:00:00').toLocaleDateString([], { month: 'short', day: 'numeric' })}` : ''].filter(Boolean).join(' · ')}</td>
+                      <td style={td(false, { fontSize: 11.5, fontWeight: 700, color: G.green })}>Transferring in</td>
+                    </tr>
+                  ); })}
                 </tbody>
               </table>
             </div>
