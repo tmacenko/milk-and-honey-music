@@ -7755,8 +7755,10 @@ function pxMetric(grp, v, S) {
 }
 const pxLeaving = (pl) => !pl.isHs && (pl.yr || 0) >= 4; // SR / 5th year: likely out of eligibility
 // Per position group: every team's room, how much of its production is
-// likely leaving (seniors + next-cycle portal entries) and what's coming in
-// (committed high school seniors). Cached on the data object per group.
+// likely leaving (seniors + next-cycle portal entries, whose production
+// counts as gone) and what's coming in (committed high school seniors and
+// portal transfers who've picked the school). Cached on the data object per
+// group.
 // h = seasons until the player would arrive (1 = next fall; 2 = the fall
 // after, for the recruiting class two years out): by then, anyone with
 // 5 − h or more years in (listed class) is gone.
@@ -7765,7 +7767,7 @@ function pxTeamNeeds(data, grp, h = 1, fg = grp) {
   const ck = `${grp}|${h}|${fg}`;
   if (data._needs[ck]) return data._needs[ck];
   const byTeam = {};
-  const get = (t) => (byTeam[t] = byTeam[t] || { name: t, room: [], commits: 0, commitsW: 0, portalOut: 0 });
+  const get = (t) => (byTeam[t] = byTeam[t] || { name: t, room: [], commits: 0, commitsW: 0, portalOut: 0, portalIn: 0, portalInW: 0 });
   // Quality counts, not just bodies: blue-chips (4★+) and proven producers
   // (75th+ percentile) weigh extra as competition.
   const bw = (pl) => 1 + ((pl.stars || 0) >= 4 ? 0.5 : 0) + ((pl.prodPct || 0) >= 75 ? 0.5 : 0);
@@ -7774,18 +7776,28 @@ function pxTeamNeeds(data, grp, h = 1, fg = grp) {
     if (pl.isHs) { if (pl.commit) { const t = get(pl.commit); t.commits++; t.commitsW += bw(pl); } return; }
     if (pl.team) get(pl.team).room.push(pl);
   });
-  (data.portal || []).forEach(e => { if (e.cycle === data.season + 1 && e.grp === grp && e.origin && byTeam[e.origin]) byTeam[e.origin].portalOut++; });
+  // Next-cycle portal entries (synced every 3h, rebuilt Sun/Thu): the
+  // player is leaving his origin — his production goes with him — and once
+  // he's picked a school he's competition there, like a commit.
+  const pk = (x) => String(x || '').toLowerCase().replace(/[^a-z]/g, '');
+  const nextOut = new Set();
+  (data.portal || []).forEach(e => {
+    if (e.cycle !== data.season + 1 || !pxSameRoom(fg, { pos: e.pos })) return;
+    if (e.origin) { nextOut.add(`${e.origin}|${pk(e.name)}`); if (byTeam[e.origin]) byTeam[e.origin].portalOut++; }
+    if (e.dest) { const t = get(e.dest); t.portalIn++; t.portalInW += 1 + ((e.stars || 0) >= 4 ? 0.5 : 0); }
+  });
   const out = Object.values(byTeam).filter(t => t.room.length).map(t => {
     const info = data.teamInfo[t.name] || {};
     const total = t.room.reduce((a, pl) => a + (pl.metric || 0), 0);
-    const leavers = t.room.filter(pl => !pl.isHs && (pl.yr || 0) >= 5 - h);
+    const isLeaving = (pl) => !pl.isHs && ((pl.yr || 0) >= 5 - h || nextOut.has(`${pl.team}|${pk(pl.name)}`));
+    const leavers = t.room.filter(isLeaving);
     const leavingProd = leavers.reduce((a, pl) => a + (pl.metric || 0), 0);
     // Rooms without countable production (OL, early season) fall back to headcount.
     const share = total > 0 ? leavingProd / total : leavers.length / t.room.length;
-    const score = share * 100 + t.portalOut * 8 - t.commits * 10;
-    const stayers = t.room.filter(pl => !((pl.yr || 0) >= 5 - h));
-    return { name: t.name, tier: info.tier || '', sp: info.sp || 0, logo: info.logo || '', conf: info.conf || '', roomSize: t.room.length, leaving: leavers.length, share, commits: t.commits, portalOut: t.portalOut, score, byCount: !(total > 0),
-      staying: stayers.length, stayW: stayers.reduce((a, pl) => a + bw(pl), 0), commitsW: t.commitsW, fg };
+    const score = share * 100 + t.portalOut * 8 - (t.commits + t.portalIn) * 10;
+    const stayers = t.room.filter(pl => !isLeaving(pl));
+    return { name: t.name, tier: info.tier || '', sp: info.sp || 0, logo: info.logo || '', conf: info.conf || '', roomSize: t.room.length, leaving: leavers.length, share, commits: t.commits, portalOut: t.portalOut, portalIn: t.portalIn, score, byCount: !(total > 0),
+      staying: stayers.length, stayW: stayers.reduce((a, pl) => a + bw(pl), 0), commitsW: t.commitsW + t.portalInW, fg };
   }).sort((a, b) => b.score - a.score || (a.sp || 999) - (b.sp || 999));
   data._needs[ck] = out;
   return out;
@@ -8833,7 +8845,9 @@ function pxFitRank(data, p, prefs, notes) {
       // Backtest (2023–25 transfers): production leaving predicts playing
       // time; incoming commits didn't (bigger programs have both), so they
       // no longer count against a room.
-      : Math.max(0, Math.min(100, t.share * 100 * 1.2 + t.portalOut * 8));
+      // Portal transfers who've committed to the school are competition now,
+      // not next year: each one takes a share of the opening.
+      : Math.max(0, Math.min(100, t.share * 100 * 1.2 + t.portalOut * 8 - t.portalIn * (100 / (S0 * 2))));
     let slot = 0;
     if (P) {
       // Ahead of them: returners who out-produce them, plus returning
@@ -8843,7 +8857,7 @@ function pxFitRank(data, p, prefs, notes) {
       const st = slot <= S0 ? 100 : slot === S0 + 1 ? 70 : slot === S0 + 2 ? 45 : 20;
       // Backtest: production leaving the room predicted playing time better
       // than the projected slot, so it carries more of the weight.
-      f.opp = [0.4 * st + 0.6 * needScore, `${slot <= S0 ? 'Projected starter' : `Projected ${fg}${slot}`} · ${Math.round(t.share * 100)}% of ${fg} production ${gone}`];
+      f.opp = [0.4 * st + 0.6 * needScore, `${slot <= S0 ? 'Projected starter' : `Projected ${fg}${slot}`} · ${Math.round(t.share * 100)}% of ${fg} production ${gone}${t.portalIn ? ` · ${t.portalIn} transfer${t.portalIn === 1 ? '' : 's'} in` : ''}`];
     } else if (hasDepth && h === 1) {
       // No production to compare (recruits, linemen): how many of the
       // position's starting spots open up — current starters who aren't
@@ -8854,7 +8868,7 @@ function pxFitRank(data, p, prefs, notes) {
     } else {
       f.opp = [needScore, h > 1
         ? `${t.staying} ${fg}${t.staying === 1 ? '' : 's'} still there in ${data.season + h}${t.commits ? ` + ${t.commits} commit${t.commits === 1 ? '' : 's'}` : ''}`
-        : `${Math.round(t.share * 100)}% of ${fg} production ${gone}${t.commits ? ` · ${t.commits} commit${t.commits === 1 ? '' : 's'}` : ''}`];
+        : `${Math.round(t.share * 100)}% of ${fg} production ${gone}${t.commits ? ` · ${t.commits} commit${t.commits === 1 ? '' : 's'}` : ''}${t.portalIn ? ` · ${t.portalIn} transfer${t.portalIn === 1 ? '' : 's'} in` : ''}`];
     }
     // Pathway: how that school's freshmen (for recruits) or incoming
     // transfers (for college players) at the position actually got on the
